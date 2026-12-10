@@ -13,7 +13,6 @@ COPY app ./app
 ENV DATA_DIR=/data \
     PORT=8000 \
     PYTHONUNBUFFERED=1
-VOLUME ["/data"]
 EXPOSE 8000
 
 # One worker on purpose: videos are processed one at a time, in order.

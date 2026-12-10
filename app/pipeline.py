@@ -365,6 +365,42 @@ def upload_to_drive(creds, path: str, folder_id: Optional[str],
     return response["webViewLink"]
 
 
+def start_resumable_upload(creds, name: str, folder_id: Optional[str], origin: str) -> str:
+    """Open a Google Drive resumable upload session that the browser then fills
+    directly (video never passes through this server). Sending the browser's
+    Origin makes Google allow the browser's upload requests (CORS)."""
+    from google.auth.transport.requests import AuthorizedSession
+    meta = {"name": name, "mimeType": "video/mp4"}
+    if folder_id:
+        meta["parents"] = [folder_id]
+    r = AuthorizedSession(creds).post(
+        "https://www.googleapis.com/upload/drive/v3/files"
+        "?uploadType=resumable&supportsAllDrives=true&fields=id,name,size",
+        json=meta, timeout=30,
+        headers={"X-Upload-Content-Type": "video/mp4", "Origin": origin})
+    if r.status_code != 200 or not r.headers.get("Location"):
+        raise RuntimeError(f"Google Drive would not start the upload ({r.status_code}): {r.text[:200]}")
+    return r.headers["Location"]
+
+
+def finish_drive_file(creds, file_id: str) -> dict:
+    """Make an uploaded file viewable by anyone with the link; return its details."""
+    from googleapiclient.discovery import build
+    drive = build("drive", "v3", credentials=creds, cache_discovery=False)
+    drive.permissions().create(fileId=file_id, body={"type": "anyone", "role": "reader"},
+                               supportsAllDrives=True).execute()
+    return drive.files().get(fileId=file_id, fields="id,name,size,webViewLink",
+                             supportsAllDrives=True).execute()
+
+
+def drive_download_url(file_id: str) -> str:
+    return f"https://drive.google.com/uc?export=download&id={file_id}"
+
+
+def drive_preview_url(file_id: str) -> str:
+    return f"https://drive.google.com/file/d/{file_id}/preview"
+
+
 # ---------------------------------------------------------------------------
 # 3. Email (Gmail API over HTTPS - works on hosts that block email ports)
 # ---------------------------------------------------------------------------

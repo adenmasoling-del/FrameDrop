@@ -1,5 +1,29 @@
 # FrameDrop
 
+Cut, compress and send match footage. Live at https://framedrop-production.up.railway.app
+
+## How it works (v3)
+- **Everything is compressed in your browser** (Chrome or Edge, desktop). Your video never goes through the FrameDrop server; it streams straight to your Google Drive *while* it compresses, so there is no separate upload wait.
+- Keep the tab open until the export window says **Ready to share**. A laptop on power and Wi-Fi/cable is best for full games.
+- **Fit to a size**: type the final size (e.g. 3 GB for a whole 150 GB drone game) and FrameDrop picks the best bitrate. **Pick a quality**: High / Balanced / Small.
+- Resolutions up to **6K** (3456p). 4K and 6K use H.265 and need a computer with hardware H.265 encoding (most recent NVIDIA/AMD/Intel GPUs and Apple Silicon). The panel tells you if your computer can't do it.
+- The share link opens a page where people **watch the video first**, then download.
+- Google Drive free storage is 15 GB, roughly 5 full games at 3 GB.
+
+## Editor shortcuts
+Space play/pause · S split at playhead · Del delete clip · Ctrl+Z undo · Ctrl+Shift+Z / Ctrl+Y redo · ←/→ step · Home go to start · [ ] nudge clip. Drag a clip's edges to trim, drag a clip to reorder.
+
+## Notes
+- Exports are fragmented MP4 (so they can upload while compressing). They play in browsers, VLC, Drive, Premiere/Resolve; a few very old players may not open them.
+- Settings → Logo is the image burned into videos (e.g. a club badge). FrameDrop's own brand files are in `app/static/assets/brand/`.
+- Railway variables: PUBLIC_URL, DATA_DIR=/data, APP_PASSWORD, SECRET_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET.
+- Compression engine: Mediabunny (MPL-2.0), vendored in `app/static/assets/`.
+
+---
+
+## Older notes (v2)
+
+
 Web app that joins, converts and brands match videos with a logo and running clock, then shares them by download link or email through Google Drive.
 
 **What it does, in one step:** you open a web page, drop in a video, and press **Process and send**. The app then:

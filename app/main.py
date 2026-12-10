@@ -16,6 +16,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import pipeline
@@ -63,10 +64,18 @@ DEFAULTS = {
     # look of the app and of the download page people receive
     "brand_name": "FrameDrop",
     "brand_tagline": "Match videos, ready to watch",
-    "accent_color": "#2f6bff",
+    "accent_color": "#1aa3ff",
+    # export choices remembered between sends (the compressing happens in the browser)
+    "resolution": "1080",
+    "size_mode": "target",
+    "target_gb": 3.0,
+    "quality": "balanced",
+    "fps": "original",
+    "codec": "auto",
 }
 
-app = FastAPI(title="One-Step Video Sender")
+app = FastAPI(title="FrameDrop")
+app.mount("/assets", StaticFiles(directory=Path(__file__).parent / "static" / "assets"), name="assets")
 app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY, max_age=60 * 60 * 24 * 30,
                    https_only=PUBLIC_URL.startswith("https"))
 
@@ -98,6 +107,20 @@ def clean_settings(s: dict) -> None:
     s["brand_name"] = (s.get("brand_name") or DEFAULTS["brand_name"])[:60]
     s["brand_tagline"] = (s.get("brand_tagline") or "")[:120]
     s["name_template"] = (s.get("name_template") or DEFAULTS["name_template"])[:120]
+    if s.get("resolution") not in ("original", "720", "1080", "1440", "2160", "3456"):
+        s["resolution"] = "1080"
+    if s.get("size_mode") not in ("target", "quality"):
+        s["size_mode"] = "target"
+    if s.get("quality") not in ("high", "balanced", "small"):
+        s["quality"] = "balanced"
+    if s.get("fps") not in ("original", "60", "50", "30", "25"):
+        s["fps"] = "original"
+    if s.get("codec") not in ("auto", "avc", "hevc"):
+        s["codec"] = "auto"
+    try:
+        s["target_gb"] = min(max(float(s.get("target_gb") or 3), 0.1), 200.0)
+    except (TypeError, ValueError):
+        s["target_gb"] = 3.0
 
 
 def safe_name(name: str) -> str:
@@ -222,6 +245,8 @@ def run_job(job: dict) -> None:
     creds = pipeline.load_credentials(TOKEN)
     if creds is None:
         raise RuntimeError("Google is not connected. Open Settings and click 'Connect Google'.")
+    if job.get("kind") == "direct":
+        return run_direct_job(job, creds)
 
     folder_id = os.environ.get("DRIVE_FOLDER_ID") or None
     if not folder_id and s.get("drive_folder"):
@@ -272,13 +297,16 @@ def run_job(job: dict) -> None:
 
     job["expires_at"] = datetime.fromtimestamp(time.time() + KEEP_DAYS * 86400,
                                                timezone.utc).isoformat(timespec="seconds")
+    finish_and_email(job, creds)
+
+
+def finish_and_email(job: dict, creds) -> None:
+    """Last part of every send: link-only stops here, otherwise email everyone."""
     if job.get("link_only"):
         job["step"] = "Finished"
         job["status"] = "done"
         log(job, f"Done. Your download link: {share_url(job)}")
         return
-
-    # 3. email
     people = job["recipients"]
     if job.get("test_only"):
         if not job.get("sender_email"):
@@ -288,10 +316,22 @@ def run_job(job: dict) -> None:
     job["step"] = f"Emailing {len(people)} people"
     job["step_progress"] = 0
     send_all(job, creds, people)
-
     job["step"] = "Finished"
     job["status"] = "done" if not job["failed"] else "done_with_errors"
     log(job, f"Done. Sent: {len(job['sent'])}. Failed: {len(job['failed'])}.")
+
+
+def run_direct_job(job: dict, creds) -> None:
+    """The browser already compressed the video and put it on Google Drive.
+    Share it, then email (or just make the link)."""
+    job["step"] = "Sharing on Google Drive"
+    for v in job["videos"]:
+        info = pipeline.finish_drive_file(creds, v["drive_id"])
+        v["link"] = info.get("webViewLink", "")
+        if info.get("size"):
+            v["size_mb"] = round(int(info["size"]) / 1e6, 1)
+        log(job, f"On Google Drive: {v['title']} ({v.get('size_mb')} MB)")
+    finish_and_email(job, creds)
 
 
 def worker() -> None:
@@ -565,6 +605,78 @@ async def create_job(request: Request):
     return {"job_id": job["id"]}
 
 
+@app.post("/api/drive/start")
+async def drive_start(request: Request):
+    """Start a Google Drive upload that the browser fills directly while it compresses."""
+    require_login(request)
+    body = await request.json()
+    creds = pipeline.load_credentials(TOKEN)
+    if creds is None:
+        raise HTTPException(400, "Connect Google first (Settings, then 'Connect Google').")
+    name = safe_file_name(str(body.get("name", "video.mp4")))
+    s = load_settings()
+    folder_id = os.environ.get("DRIVE_FOLDER_ID") or None
+    if not folder_id and s.get("drive_folder"):
+        folder_id = pipeline.get_or_create_folder(creds, s["drive_folder"])
+    origin = request.headers.get("origin") or PUBLIC_URL
+    try:
+        url = pipeline.start_resumable_upload(creds, name, folder_id, origin)
+    except RuntimeError as e:
+        raise HTTPException(502, str(e))
+    return {"upload_url": url, "name": name}
+
+
+def safe_file_name(name: str) -> str:
+    stem = re.sub(r"[^\w .,()&+'-]+", "_", Path(name).stem).strip(" ._-") or "video"
+    return stem[:120] + ".mp4"
+
+
+@app.post("/api/sends")
+async def create_send(request: Request):
+    """Record a send whose video(s) the browser already compressed and uploaded to Drive."""
+    require_login(request)
+    body = await request.json()
+    creds = pipeline.load_credentials(TOKEN)
+    if creds is None:
+        raise HTTPException(400, "Connect Google first (Settings, then 'Connect Google').")
+    link_only = bool(body.get("link_only"))
+    test_only = bool(body.get("test_only")) and not link_only
+    people = [] if link_only else pipeline.parse_recipients(body.get("recipients", ""))
+    if not people and not test_only and not link_only:
+        raise HTTPException(400, "Add at least one email address, or choose 'Just make a link'.")
+    videos = []
+    for f in body.get("files", [])[:20]:
+        fid = str(f.get("drive_id", ""))
+        if not re.fullmatch(r"[A-Za-z0-9_-]{10,200}", fid):
+            raise HTTPException(400, "The upload to Google Drive did not finish. Please try again.")
+        name = safe_file_name(str(f.get("name", "video.mp4")))
+        videos.append({"original": name, "title": Path(name).stem, "drive_id": fid,
+                       "size_mb": round(float(f.get("size", 0) or 0) / 1e6, 1),
+                       "duration": float(f.get("duration", 0) or 0),
+                       "resolution": str(f.get("resolution", ""))[:20]})
+    if not videos:
+        raise HTTPException(400, "No video was uploaded.")
+    s = load_settings()
+    for k, default in DEFAULTS.items():
+        if k in body:
+            try:
+                s[k] = type(default)(body[k]) if not isinstance(default, bool) else bool(body[k])
+            except (TypeError, ValueError):
+                pass
+    clean_settings(s)
+    if body.get("remember"):
+        save_settings(s)
+    job = {"id": uuid.uuid4().hex, "created_at": now(), "status": "queued", "kind": "direct",
+           "step": "Sharing", "step_progress": 0, "videos": videos, "recipients": people,
+           "settings": s, "test_only": test_only, "link_only": link_only,
+           "share": secrets.token_urlsafe(16), "sender_email": google_email(creds),
+           "sent": [], "failed": [], "log": []}
+    log(job, f"Uploaded from the browser: {', '.join(v['title'] for v in videos)}. "
+             + ("Link only." if link_only else f"{len(people)} people."))
+    _queue.put(job["id"])
+    return {"job_id": job["id"]}
+
+
 @app.get("/api/jobs")
 def list_jobs(request: Request):
     require_login(request)
@@ -589,6 +701,7 @@ def job_status(request: Request, job_id: str):
     out["error"] = job.get("error", "")
     out["videos"] = [{"title": v["title"], "link": v.get("link", ""),
                       "size_mb": v.get("size_mb"),
+                      "drive_download": pipeline.drive_download_url(v["drive_id"]) if v.get("drive_id") else "",
                       "download": bool(v.get("output") and Path(v["output"]).is_file())}
                      for v in job["videos"]]
     out["total_recipients"] = len(job["recipients"])
@@ -640,8 +753,12 @@ def _share_files(job: dict) -> list[dict]:
         has_file = live and bool(v.get("output")) and Path(v["output"]).is_file()
         if not (v.get("link") or has_file):
             continue
+        fid = v.get("drive_id", "")
         files.append({"n": i, "name": Path(v["output"]).name if v.get("output") else v["title"] + ".mp4",
-                      "size_mb": v.get("size_mb"), "drive": v.get("link", ""), "direct": has_file})
+                      "size_mb": v.get("size_mb"), "drive": v.get("link", ""), "direct": has_file,
+                      "duration": v.get("duration"), "resolution": v.get("resolution", ""),
+                      "preview": pipeline.drive_preview_url(fid) if fid else "",
+                      "download": pipeline.drive_download_url(fid) if fid else ""})
     return files
 
 

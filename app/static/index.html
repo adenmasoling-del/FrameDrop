@@ -3,470 +3,243 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Video Sender</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%232f6bff%22/%3E%3Cpath d=%22M12 9l11 7-11 7z%22 fill=%22white%22/%3E%3C/svg%3E">
+<title>FrameDrop</title>
+<link rel="icon" type="image/png" href="/assets/brand/favicon-64.png"><link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
 <link rel="stylesheet" href="/theme.css">
 </head>
-<body class="app">
+<body>
+<div class="app">
 <header class="top">
-  <div class="brand"><img id="brandLogo" class="hidden" alt=""><span id="brandName">Video Sender</span></div>
-  <nav>
-    <span id="gpill" class="pill">Google: checking…</span>
-    <a href="#history">Recent sends</a>
-    <a href="#settings">Settings</a>
-    <a href="/logout">Log out</a>
-  </nav>
+  <div class="brand"><img class="b-icon" src="/assets/brand/framedrop-icon.png" alt=""><img class="b-word" src="/assets/brand/framedrop-wordmark.png" alt="FrameDrop"></div>
+  <div class="tabs">
+    <button data-view="editor" class="on">Editor</button>
+    <button data-view="sends">Sends</button>
+    <button data-view="settings">Settings</button>
+  </div>
+  <div class="spacer"></div>
+  <nav><span id="gpill" class="pill">Google: checking…</span><a href="/logout">Log out</a></nav>
 </header>
 
-<section class="hero">
-  <div class="hero-text">
-    <h1 id="heroTitle">Match videos, ready to watch</h1>
-    <p>Drop in your clips, join them if you need to, and send one clean link.
-       Every video comes out in Full HD with your logo and match clock.</p>
-    <ol class="how">
-      <li><b>Add</b> your clips</li>
-      <li><b>Name</b> the project and date</li>
-      <li><b>Send</b> by email or copy the link</li>
-    </ol>
-  </div>
+<!-- ============ EDITOR ============ -->
+<section class="view" id="view-editor">
+<div class="workspace">
 
-  <!-- SEND CARD -->
-  <div class="panel" id="sendCard">
-    <div id="setupWarn" class="notice bad hidden"><b>One-time setup needed</b><div id="setupMsg"></div></div>
-
-    <div id="drop">
-      <div class="plus">+</div>
-      <b>Add your videos</b>
-      <span>Drag them here or click to choose</span>
+  <aside class="pane" id="bin">
+    <div class="pane-head"><h2>Media</h2><span class="hint" id="binTotal"></span></div>
+    <div class="pane-body">
+      <div id="setupWarn" class="notice bad hidden" style="margin:0 0 12px"></div>
+      <div id="browserWarn" class="notice warn hidden" style="margin:0 0 12px"></div>
+      <div class="drop" id="drop"><div class="plus">+</div><b>Import footage</b>Drag files here or click. Any size.</div>
+      <input type="file" id="fileInput" accept="video/*,.mp4,.mov,.mkv,.m4v,.mts,.webm" multiple hidden>
+      <ul class="media" id="mediaList"></ul>
     </div>
-    <input type="file" id="fileInput" accept="video/*,.mp4,.mov,.mkv,.avi,.m4v,.mts" multiple hidden>
-    <ul class="files" id="fileList"></ul>
-    <div id="mergeBox" class="hidden">
-      <label class="switch"><input type="checkbox" id="merge"><span></span> Join these clips into one video, in this order</label>
-      <div class="hint" id="mergeHint">Use the arrows to change the order. Each clip after the first can restart the clock, e.g. <b>45:00</b> for the second half.</div>
-    </div>
+  </aside>
 
-    <div class="block">
-      <div class="block-title">Name</div>
-      <div class="row">
-        <div><label for="project_name">Project / teams</label>
-          <input type="text" id="project_name" placeholder="e.g. Home FC vs City U19"></div>
-        <div><label for="matchDate">Date</label>
-          <input type="date" id="matchDate"></div>
+  <section id="stage">
+    <div class="viewer">
+      <div class="screen" id="screen">
+        <video id="video" playsinline preload="auto" muted></video>
+        <canvas class="frame hidden" id="frameCanvas"></canvas>
+        <img class="ov-logo hidden" id="ovLogo" alt="">
+        <div class="ov-clock hidden" id="ovClock">00:00</div>
+        <div class="empty" id="screenEmpty"><div><b>Import footage to start</b>Everything stays on your computer until you export.</div></div>
       </div>
-      <div class="filename">File name: <b id="namePreview">…</b></div>
     </div>
+    <div class="transport">
+      <button class="ibtn" id="bStart" data-tip="Go to start (Home)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+      <button class="ibtn" id="bBack" data-tip="Back 1 frame (←)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 5v14L7 12z"/></svg></button>
+      <button class="ibtn play" id="bPlay" data-tip="Play / pause (Space)"><svg id="playIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+      <button class="ibtn" id="bFwd" data-tip="Forward 1 frame (→)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l10-7z"/></svg></button>
+      <div class="time" id="timeLabel">00:00.00 <span>/ 00:00.00</span></div>
+      <div class="sep"></div>
+      <button class="ibtn" id="bSplit" data-tip="Split at playhead (S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg></button>
+      <button class="ibtn" id="bDelete" data-tip="Delete selected clip (Del)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button>
+      <button class="ibtn" id="bLeft" data-tip="Move clip earlier ([)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button class="ibtn" id="bRight" data-tip="Move clip later (])"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
+      <div class="sep"></div>
+      <button class="ibtn" id="bUndo" data-tip="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+      <button class="ibtn" id="bRedo" data-tip="Redo (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+      <div class="sep"></div>
+      <button class="ibtn" id="bMute" data-tip="Sound on / off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path id="muteX" d="m23 9-6 6M17 9l6 6"/></svg></button>
+    </div>
+  </section>
 
-    <div class="block">
-      <div class="block-title">How do you want to share it?</div>
-      <div class="seg">
-        <label><input type="radio" name="mode" value="email" checked><span>Email it to people</span></label>
-        <label><input type="radio" name="mode" value="link"><span>Just make a link</span></label>
+  <aside class="pane" id="export">
+    <div class="pane-head"><h2>Export &amp; share</h2></div>
+    <div class="pane-body">
+      <div class="blk">
+        <h3>Name</h3>
+        <div class="row">
+          <div><label for="project_name">Project / teams</label><input type="text" id="project_name" placeholder="Home FC vs City U19"></div>
+          <div><label for="matchDate">Date</label><input type="date" id="matchDate"></div>
+        </div>
+        <div class="filename">File: <b id="namePreview">…</b></div>
       </div>
 
-      <div id="emailPart">
-        <label for="recipients">Who gets it? <span class="hint" id="recCount">0 people</span></label>
-        <textarea id="recipients" rows="4" placeholder="One person per line, for example:&#10;Thabo Mokoena, thabo@example.com&#10;lerato@example.com"></textarea>
-        <button class="link-btn" onclick="csvInput.click()">Load from a CSV file</button>
-        <input type="file" id="csvInput" accept=".csv,.txt" hidden>
+      <div class="blk">
+        <h3>Quality &amp; size</h3>
+        <div class="row">
+          <div><label for="resolution">Resolution</label><select id="resolution"></select></div>
+          <div><label for="fps">Frame rate</label>
+            <select id="fps"><option value="original">Keep original</option><option value="60">60 fps</option><option value="50">50 fps</option><option value="30">30 fps</option><option value="25">25 fps</option></select></div>
+        </div>
+        <label>Size</label>
+        <div class="seg">
+          <label style="margin:0"><input type="radio" name="size_mode" value="target" checked><span>Fit to a size</span></label>
+          <label style="margin:0"><input type="radio" name="size_mode" value="quality"><span>Pick a quality</span></label>
+        </div>
+        <div id="targetBox"><label for="target_gb">Final file size (GB)</label><input type="number" id="target_gb" min="0.1" max="200" step="0.1"></div>
+        <div id="qualityBox" class="hidden"><label for="quality">Quality</label>
+          <select id="quality"><option value="high">High (bigger file)</option><option value="balanced">Balanced</option><option value="small">Small (smaller file)</option></select></div>
+        <label for="codec">Format</label>
+        <select id="codec"><option value="auto">Automatic (best for the resolution)</option><option value="avc">H.264: plays everywhere</option><option value="hevc">H.265: about 40% smaller, newer devices</option></select>
+        <div class="estimate">
+          <div id="estSize"><small>Final file</small><b>–</b></div>
+          <div id="estQual"><small>Picture quality</small><b>–</b><div class="qbar"><i style="width:0"></i></div></div>
+        </div>
+        <div class="hint" id="estNote" style="margin-top:8px"></div>
+      </div>
 
+      <div class="blk">
+        <h3>Logo &amp; clock</h3>
+        <label class="check"><input type="checkbox" id="use_logo" checked> Put my logo on the video</label>
+        <label class="check"><input type="checkbox" id="show_clock"> Show a running match clock</label>
         <details>
-          <summary>Email message</summary>
-          <label for="subject">Subject</label>
-          <input type="text" id="subject">
-          <label for="body">Message</label>
-          <textarea id="body" rows="7"></textarea>
-          <div class="hint">Filled in for each person: <b>{first_name}</b>, <b>{name}</b>, <b>{links}</b> (the link), <b>{title}</b> (the file name). Also <b>{share_link}</b> (download page) and <b>{drive_links}</b> (Google Drive).</div>
-          <label for="sender_name">Your name as the sender (optional)</label>
-          <input type="text" id="sender_name" placeholder="e.g. Club Media Team">
+          <summary>Positions and style</summary>
+          <div class="row">
+            <div><label>Clock style</label><select id="clock_format"><option value="mm:ss">67:30</option><option value="hh:mm:ss">01:07:30</option></select></div>
+            <div><label>Clock starts at</label><input type="text" id="clock_start" placeholder="0:00"></div>
+            <div><label>Clock position</label><select id="clock_position"><option>top-left</option><option>top-right</option><option>top-center</option><option>bottom-left</option><option>bottom-right</option><option>bottom-center</option></select></div>
+            <div><label>Clock size</label><input type="number" id="clock_size" min="16" max="160"></div>
+            <div><label>Logo position</label><select id="logo_position"><option>top-right</option><option>top-left</option><option>bottom-right</option><option>bottom-left</option></select></div>
+            <div><label>Logo width</label><input type="number" id="logo_width" min="40" max="800"></div>
+          </div>
+          <div class="hint" style="margin-top:8px">Sizes are for 1080p and scale with the resolution. Each clip in Media can restart the clock (e.g. 45:00 for the second half).</div>
         </details>
-        <label class="check"><input type="checkbox" id="test_only"> Test run: send the email only to me</label>
       </div>
-      <div id="linkPart" class="hint hidden">No emails are sent. When it's ready you get a download link to copy and paste anywhere (WhatsApp, Teams, email).</div>
+
+      <div class="blk" style="border-bottom:0">
+        <h3>Share</h3>
+        <div class="seg" style="margin-top:8px">
+          <label style="margin:0"><input type="radio" name="mode" value="link" checked><span>Just make a link</span></label>
+          <label style="margin:0"><input type="radio" name="mode" value="email"><span>Email people</span></label>
+        </div>
+        <div id="emailPart" class="hidden">
+          <label for="recipients">Who gets it? <span class="hint" id="recCount">0 people</span></label>
+          <textarea id="recipients" rows="4" placeholder="One per line:&#10;Thabo Mokoena, thabo@example.com&#10;lerato@example.com"></textarea>
+          <button class="link-btn" id="csvBtn" style="margin-top:6px;font-size:12px">Load from a CSV file</button>
+          <input type="file" id="csvInput" accept=".csv,.txt" hidden>
+          <details><summary>Email message</summary>
+            <label for="subject">Subject</label><input type="text" id="subject">
+            <label for="body">Message</label><textarea id="body" rows="6"></textarea>
+            <div class="hint">Filled in for each person: {first_name}, {name}, {links}, {title}.</div>
+            <label for="sender_name">Sender name (optional)</label><input type="text" id="sender_name" placeholder="Club Analysis Team">
+          </details>
+          <label class="check"><input type="checkbox" id="test_only"> Test run: email only me</label>
+        </div>
+        <div id="linkPart" class="hint" style="margin-top:8px">No emails. You get a link to paste anywhere. People can watch it before downloading.</div>
+      </div>
     </div>
+    <div class="export-foot">
+      <button class="btn primary big glow" id="goBtn" disabled>Export &amp; make link</button>
+      <div class="err" id="formErr"></div>
+    </div>
+  </aside>
 
-    <details>
-      <summary>Clock and logo</summary>
-      <label class="check"><input type="checkbox" id="show_clock"> Show a running clock on the video</label>
-      <div class="row">
-        <div><label>Clock style</label>
-          <select id="clock_format"><option value="mm:ss">Minutes:seconds (67:30)</option><option value="hh:mm:ss">Hours:minutes:seconds (01:07:30)</option></select></div>
-        <div><label>Clock starts at</label>
-          <input type="text" id="clock_start" placeholder="0:00  (45:00 for a second half)"></div>
-        <div><label>Clock position</label>
-          <select id="clock_position"><option>top-left</option><option>top-right</option><option>top-center</option><option>bottom-left</option><option>bottom-right</option><option>bottom-center</option></select></div>
-        <div><label>Clock size</label><input type="number" id="clock_size" min="16" max="160"></div>
-        <div><label>Logo position</label>
-          <select id="logo_position"><option>top-right</option><option>top-left</option><option>bottom-right</option><option>bottom-left</option></select></div>
-        <div><label>Logo width (pixels)</label><input type="number" id="logo_width" min="40" max="800"></div>
+  <section id="timeline">
+    <div class="tl-tools">
+      <span class="hint"><kbd>Space</kbd> play · <kbd>S</kbd> split · <kbd>Del</kbd> delete · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · drag edges to trim · drag clips to reorder</span>
+      <button class="btn small ghost" id="zoomFit">Fit</button>
+      <input type="range" id="zoom" min="0" max="100" value="30" title="Zoom">
+    </div>
+    <div class="tl-scroll" id="tlScroll">
+      <div class="tl-inner" id="tlInner">
+        <div class="ruler" id="ruler"></div>
+        <div class="track" id="track"></div>
+        <div class="playhead" id="playhead"></div>
+        <div class="tl-empty" id="tlEmpty">Your timeline is empty. Imported clips land here in order.</div>
       </div>
-      <div class="hint">The logo itself is set once under Settings.</div>
-    </details>
-
-    <label class="check"><input type="checkbox" id="remember" checked> Remember these people and settings for next time</label>
-    <button class="btn primary big" id="goBtn">Process and send</button>
-    <div class="err" id="formErr"></div>
-  </div>
-
-  <!-- PROGRESS -->
-  <div class="panel hidden" id="progressCard">
-    <h2 id="pTitle">Working…</h2>
-    <div id="pStep">Uploading</div>
-    <div class="bar"><div id="pBar"></div></div>
-    <div class="hint" id="pHint">Keep this page open until the upload finishes.</div>
-    <div id="resultBox"></div>
-    <details><summary>Details</summary><div class="log" id="pLog"></div></details>
-    <button class="btn" id="newBtn" onclick="resetForm()">Send another video</button>
-  </div>
+    </div>
+  </section>
+</div>
 </section>
 
-<main>
-<!-- HISTORY -->
-<div class="card" id="history">
-  <h2>Recent sends</h2>
-  <table id="historyTable"><tr><td class="hint">Nothing yet.</td></tr></table>
+<!-- ============ SENDS ============ -->
+<section class="view hidden" id="view-sends">
+  <div class="page"><div class="page-in">
+    <h1>Sends</h1>
+    <div class="panel-card"><table id="historyTable"><tr><td class="hint">Nothing yet.</td></tr></table></div>
+  </div></div>
+</section>
+
+<!-- ============ SETTINGS ============ -->
+<section class="view hidden" id="view-settings">
+  <div class="page"><div class="page-in">
+    <h1>Settings</h1>
+    <div class="panel-card">
+      <div class="settings-grid">
+        <div>
+          <h3>Google account</h3>
+          <div id="gBox"></div>
+          <h3>Logo</h3>
+          <div class="hint">The logo burned into your videos (e.g. your club badge). PNG with a see-through background works best.</div>
+          <div class="logo-row">
+            <img id="logoPrev" class="hidden" alt="logo">
+            <button class="btn" id="logoBtn">Choose logo</button>
+            <button class="btn hidden" id="logoDel">Remove</button>
+          </div>
+          <input type="file" id="logoInput" accept="image/png,image/jpeg" hidden>
+          <label for="drive_folder">Google Drive folder for finished videos</label>
+          <input type="text" id="drive_folder">
+        </div>
+        <div>
+          <h3>File name format</h3>
+          <label for="name_template">Format</label>
+          <input type="text" id="name_template" placeholder="{project} - {date}">
+          <div class="hint">Use {project}, {date} and {original} (first clip's file name).</div>
+          <label for="date_format">Date style</label>
+          <select id="date_format"></select>
+          <h3>Look</h3>
+          <div class="row">
+            <div><label for="brand_name">Name shown on pages</label><input type="text" id="brand_name"></div>
+            <div><label for="accent_color">Main colour</label><input type="color" id="accent_color"></div>
+          </div>
+          <label for="brand_tagline">Share page tagline</label>
+          <input type="text" id="brand_tagline">
+          <label for="link_target">Links in emails open</label>
+          <select id="link_target"><option value="share">The share page (watch first, then download)</option><option value="drive">Google Drive directly</option></select>
+        </div>
+      </div>
+      <div style="margin-top:22px;padding-top:16px;border-top:1px solid var(--line)"><button class="btn primary" id="saveSettings">Save settings</button> <span class="hint" id="savedMsg"></span></div>
+    </div>
+  </div></div>
+</section>
 </div>
 
-<!-- SETTINGS -->
-<div class="card" id="settings">
-  <h2>Settings</h2>
-  <div class="settings-grid">
-    <div>
-      <h3>Google account</h3>
-      <div id="gBox"></div>
-      <h3>Logo</h3>
-      <div class="hint">Goes on every video and on the download page. PNG with a see-through background works best.</div>
-      <div class="logo-row">
-        <img id="logoPrev" class="hidden" alt="logo">
-        <button class="btn" onclick="logoInput.click()">Choose logo</button>
-        <button class="btn hidden" id="logoDel">Remove logo</button>
-      </div>
-      <input type="file" id="logoInput" accept="image/png,image/jpeg" hidden>
-      <label for="drive_folder">Google Drive folder for finished videos</label>
-      <input type="text" id="drive_folder">
+<!-- ============ EXPORT MODAL ============ -->
+<div class="modal hidden" id="modal">
+  <div class="card">
+    <h2 id="mTitle">Exporting…</h2>
+    <div class="hint" id="mStep">Getting ready</div>
+    <div class="bar"><div id="mBar"></div></div>
+    <div class="stats" id="mStats">
+      <div><small>Compressed</small><b id="sDone">0%</b></div>
+      <div><small>Speed</small><b id="sSpeed">–</b></div>
+      <div><small>Time left</small><b id="sEta">–</b></div>
+      <div><small>File so far</small><b id="sSize">0 MB</b></div>
+      <div><small>Uploaded</small><b id="sUp">0 MB</b></div>
+      <div><small>Upload speed</small><b id="sUpSpeed">–</b></div>
     </div>
-    <div>
-      <h3>File name format</h3>
-      <label for="name_template">Format</label>
-      <input type="text" id="name_template" placeholder="{project} - {date}">
-      <div class="hint">Use <b>{project}</b>, <b>{date}</b>, <b>{original}</b> (the uploaded file's name) and <b>{part}</b>. The analyst fills in project and date on each send.</div>
-      <label for="date_format">Date style</label>
-      <select id="date_format"></select>
-      <h3>Links and look</h3>
-      <label for="link_target">Links in emails open</label>
-      <select id="link_target">
-        <option value="share">The download page (watch, download, plus Google Drive)</option>
-        <option value="drive">Google Drive directly</option>
-      </select>
-      <div class="row">
-        <div><label for="brand_name">Name shown on pages</label><input type="text" id="brand_name"></div>
-        <div><label for="accent_color">Main colour</label><input type="color" id="accent_color"></div>
-      </div>
-      <label for="brand_tagline">Headline</label>
-      <input type="text" id="brand_tagline">
+    <div class="hint" id="mHint" style="margin-top:12px">Keep this tab open. Your computer can't go to sleep while this runs.</div>
+    <div id="mResult"></div>
+    <div class="actions">
+      <button class="btn" id="mCancel">Cancel</button>
+      <button class="btn hidden" id="mClose">Back to editor</button>
     </div>
   </div>
-  <div class="save-row"><button class="btn primary" id="saveSettings">Save settings</button> <span class="hint" id="savedMsg"></span></div>
 </div>
-</main>
 
 <div id="toast" class="toast"></div>
-
-<script>
-const $ = id => document.getElementById(id);
-const FIELDS = ["subject","body","sender_name","show_clock","clock_format","clock_start","clock_position",
-                "clock_size","logo_position","logo_width","drive_folder","recipients",
-                "name_template","date_format","project_name","link_target","brand_name","brand_tagline","accent_color"];
-const CHUNK = 8 * 1024 * 1024;
-let files = [], status = null, pollTimer = null, currentJob = null;
-
-async function api(url, opts = {}) {
-  const r = await fetch(url, opts);
-  if (r.status === 401) { location.href = "/login"; throw new Error("Please log in"); }
-  const isJson = (r.headers.get("content-type") || "").includes("json");
-  const data = isJson ? await r.json() : await r.text();
-  if (!r.ok) throw new Error((data && data.detail) || data || ("Error " + r.status));
-  return data;
-}
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const mode = () => document.querySelector('input[name=mode]:checked').value;
-
-function toast(t) { $("toast").textContent = t; $("toast").classList.add("show"); setTimeout(() => $("toast").classList.remove("show"), 2200); }
-async function copy(text) {
-  try { await navigator.clipboard.writeText(text); }
-  catch { const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); }
-  toast("Link copied. Paste it anywhere.");
-}
-
-function applyBrand(s) {
-  document.documentElement.style.setProperty("--accent", s.accent_color || "#2f6bff");
-  $("brandName").textContent = s.brand_name || "Video Sender";
-  document.title = s.brand_name || "Video Sender";
-  $("heroTitle").textContent = s.brand_tagline || "Match videos, ready to watch";
-}
-
-function fill(s) {
-  $("date_format").innerHTML = (status.date_formats || []).map(f => `<option>${esc(f)}</option>`).join("");
-  for (const k of FIELDS) {
-    const el = $(k); if (!el) continue;
-    if (el.type === "checkbox") el.checked = !!s[k]; else el.value = s[k] ?? "";
-  }
-  applyBrand(s); countRecipients(); updateName();
-}
-function collect() {
-  const o = {};
-  for (const k of FIELDS) {
-    const el = $(k); if (!el) continue;
-    o[k] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
-  }
-  return o;
-}
-
-async function loadStatus() {
-  status = await api("/api/status");
-  fill(status.settings);
-  const g = status.google;
-  $("gpill").textContent = g.connected ? "Google: " + (g.email || "connected") : "Google: not connected";
-  $("gpill").className = "pill" + (g.connected ? " ok" : "");
-  $("gBox").innerHTML = g.connected
-    ? `Connected as <b>${esc(g.email)}</b>. <button class="link-btn" onclick="disconnectGoogle()">Disconnect</button>`
-    : `<a class="btn primary" href="/google/connect">Connect Google</a>
-       <div class="hint">Sign in with the Google account that should store the videos and send the emails.</div>`;
-  const warn = [];
-  if (!status.google_configured) warn.push("The server has no Google keys yet (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET). See the setup guide.");
-  else if (!g.connected) warn.push(`Connect your Google account: <a class="btn primary small" href="/google/connect">Connect Google</a>` + (g.error ? `<div class="err">${esc(g.error)}</div>` : ""));
-  $("setupWarn").classList.toggle("hidden", !warn.length);
-  $("setupMsg").innerHTML = warn.map(w => `<p>${w}</p>`).join("");
-  const has = status.has_logo;
-  if (has) { const u = "/api/logo?" + Date.now(); $("logoPrev").src = u; $("brandLogo").src = u; }
-  for (const id of ["logoPrev", "logoDel", "brandLogo"]) $(id).classList.toggle("hidden", !has);
-}
-
-async function disconnectGoogle() {
-  if (!confirm("Disconnect Google? Sending will stop working until you connect again.")) return;
-  await api("/google/disconnect", {method: "POST"}); loadStatus();
-}
-
-// ---------- files, order, merge
-function addFiles(list) {
-  for (const f of list) if (!files.some(x => x.name === f.name && x.size === f.size)) { f.clipStart = ""; files.push(f); }
-  renderFiles();
-}
-function setClipStart(i, v) { files[i].clipStart = v; }
-function removeFile(i) { files.splice(i, 1); renderFiles(); }
-function move(i, d) { const j = i + d; if (j < 0 || j >= files.length) return; [files[i], files[j]] = [files[j], files[i]]; renderFiles(); }
-function renderFiles() {
-  const merging = $("merge").checked && files.length > 1;
-  $("fileList").innerHTML = files.map((f, i) => `<li>
-     <span class="fnum">${i + 1}</span>
-     <span class="fname">${esc(f.name)}<small>${(f.size/1e6).toFixed(1)} MB</small></span>
-     ${merging && i > 0 ? `<input class="clip-start" placeholder="clock" title="Clock for this clip starts at (blank = carries on)" value="${esc(f.clipStart)}" oninput="setClipStart(${i}, this.value)">` : ""}
-     ${files.length > 1 ? `<button title="Move up" onclick="move(${i},-1)">↑</button><button title="Move down" onclick="move(${i},1)">↓</button>` : ""}
-     <button title="Remove" class="x" onclick="removeFile(${i})">✕</button></li>`).join("");
-  $("mergeBox").classList.toggle("hidden", files.length < 2);
-  $("drop").classList.toggle("compact", files.length > 0);
-  updateName();
-}
-$("merge").onchange = renderFiles;
-const drop = $("drop");
-drop.onclick = () => $("fileInput").click();
-$("fileInput").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
-["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
-["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", e => addFiles(e.dataTransfer.files));
-window.addEventListener("dragover", e => e.preventDefault());
-window.addEventListener("drop", e => e.preventDefault());
-
-// ---------- naming preview (same rules as the server)
-const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-function fmtDate(iso, f) {
-  const [y, m, d] = (iso || new Date().toISOString().slice(0, 10)).split("-");
-  return ({"YYYY-MM-DD": `${y}-${m}-${d}`, "DD-MM-YYYY": `${d}-${m}-${y}`, "DD.MM.YYYY": `${d}.${m}.${y}`,
-           "DD Mon YYYY": `${d} ${MON[+m - 1]} ${y}`, "YYYYMMDD": `${y}${m}${d}`})[f] || `${y}-${m}-${d}`;
-}
-function makeName(part, original) {
-  const tpl = $("name_template").value || "{project} - {date}";
-  let n = tpl.replaceAll("{project}", $("project_name").value.trim() || "Video")
-             .replaceAll("{date}", fmtDate($("matchDate").value, $("date_format").value))
-             .replaceAll("{original}", (original || "video").replace(/\.[^.]+$/, ""))
-             .replaceAll("{part}", part ? `Part ${part}` : "");
-  if (part && !tpl.includes("{part}")) n += ` - Part ${part}`;
-  return n.replace(/[^\w .,()&+'-]+/g, "_").replace(/\s+/g, " ").replace(/^[ \-_.]+|[ \-_.]+$/g, "") || "video";
-}
-function updateName() {
-  const sep = files.length > 1 && !$("merge").checked;
-  $("namePreview").textContent = sep ? `${makeName(1, files[0].name)}.mp4, ${makeName(2, files[1].name)}.mp4${files.length > 2 ? ", …" : ""}`
-                                     : makeName(0, files[0] && files[0].name) + ".mp4";
-}
-for (const id of ["project_name", "matchDate", "name_template", "date_format"]) $(id).addEventListener("input", updateName);
-$("matchDate").value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-
-// ---------- delivery mode
-document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => {
-  const link = mode() === "link";
-  $("emailPart").classList.toggle("hidden", link); $("linkPart").classList.toggle("hidden", !link);
-  $("goBtn").textContent = link ? "Process and make link" : "Process and send";
-});
-
-// ---------- recipients
-function countRecipients() {
-  const n = new Set(($("recipients").value.match(/[^@\s,;"<>]+@[^@\s,;"<>]+\.[^@\s,;"<>]+/g) || []).map(s => s.toLowerCase())).size;
-  $("recCount").textContent = n + (n === 1 ? " person" : " people");
-}
-$("recipients").oninput = countRecipients;
-$("csvInput").onchange = async e => {
-  const f = e.target.files[0]; if (!f) return;
-  const text = await f.text();
-  const cur = $("recipients").value.trim();
-  $("recipients").value = (cur ? cur + "\n" : "") + text.trim();
-  countRecipients(); e.target.value = "";
-};
-
-// ---------- logo + settings
-$("logoInput").onchange = async e => {
-  const f = e.target.files[0]; if (!f) return;
-  const fd = new FormData(); fd.append("file", f);
-  try { await api("/api/logo", {method: "POST", body: fd}); loadStatus(); } catch (err) { alert(err.message); }
-  e.target.value = "";
-};
-$("logoDel").onclick = async () => { await api("/api/logo", {method: "DELETE"}); loadStatus(); };
-$("accent_color").oninput = e => document.documentElement.style.setProperty("--accent", e.target.value);
-$("saveSettings").onclick = async () => {
-  await api("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(collect())});
-  $("savedMsg").textContent = "Saved."; setTimeout(() => $("savedMsg").textContent = "", 2500);
-  loadStatus();
-};
-
-// ---------- send
-async function uploadFile(f, onBytes) {
-  const {upload_id} = await api("/api/uploads/new", {method: "POST"});
-  const pieces = Math.max(1, Math.ceil(f.size / CHUNK));
-  for (let i = 0; i < pieces; i++) {
-    const fd = new FormData();
-    fd.append("upload_id", upload_id); fd.append("index", i);
-    fd.append("chunk", f.slice(i * CHUNK, (i + 1) * CHUNK), "piece");
-    for (let attempt = 1; ; attempt++) {
-      try { await api("/api/upload_chunk", {method: "POST", body: fd}); break; }
-      catch (err) { if (attempt >= 5) throw new Error("Upload of " + f.name + " failed: " + err.message); await new Promise(r => setTimeout(r, 2000 * attempt)); }
-    }
-    onBytes(Math.min(f.size, (i + 1) * CHUNK));
-  }
-  return {upload_id, name: f.name, clip_start: f.clipStart || ""};
-}
-
-$("goBtn").onclick = async () => {
-  $("formErr").textContent = "";
-  const linkOnly = mode() === "link";
-  if (!files.length) return $("formErr").textContent = "Add at least one video first.";
-  const settings = collect();
-  if (!linkOnly && !$("test_only").checked && !/@/.test(settings.recipients)) return $("formErr").textContent = "Add at least one email address, tick 'Test run', or choose 'Just make a link'.";
-  if (status && !status.google.connected) return $("formErr").textContent = "Connect Google first (see Settings).";
-
-  $("goBtn").disabled = true;
-  $("sendCard").classList.add("hidden"); $("progressCard").classList.remove("hidden");
-  $("newBtn").classList.add("hidden"); $("resultBox").innerHTML = ""; $("pLog").textContent = "";
-  $("pTitle").textContent = "Uploading…"; $("pHint").classList.remove("hidden");
-  $("pHint").textContent = "Keep this page open until the upload finishes.";
-  window.onbeforeunload = () => "The upload is still running.";
-  try {
-    const total = files.reduce((a, f) => a + f.size, 0); let done = 0; const videos = [];
-    for (const [i, f] of files.entries()) {
-      $("pStep").textContent = `Uploading ${f.name} (${i + 1} of ${files.length})`;
-      const base = done;
-      videos.push(await uploadFile(f, b => { $("pBar").style.width = (100 * (base + b) / total).toFixed(1) + "%"; }));
-      done += f.size;
-    }
-    window.onbeforeunload = null;
-    const job = await api("/api/jobs", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({...settings, videos, merge: $("merge").checked, date: $("matchDate").value,
-                            link_only: linkOnly, test_only: $("test_only").checked, remember: $("remember").checked})});
-    $("pHint").textContent = "Uploaded. The server does the rest. You can close this page and find it under Recent sends later.";
-    watchJob(job.job_id);
-  } catch (err) {
-    window.onbeforeunload = null;
-    $("pTitle").textContent = "Something went wrong";
-    $("resultBox").innerHTML = `<div class="notice bad">${esc(err.message)}</div>`;
-    $("newBtn").classList.remove("hidden"); $("goBtn").disabled = false;
-  }
-};
-
-function resetForm() {
-  clearTimeout(pollTimer); currentJob = null;
-  files = []; $("merge").checked = false; renderFiles();
-  $("progressCard").classList.add("hidden"); $("sendCard").classList.remove("hidden");
-  $("goBtn").disabled = false; $("pBar").style.width = "0";
-  loadStatus(); window.scrollTo(0, 0);
-}
-
-function watchJob(id) {
-  currentJob = id; clearTimeout(pollTimer);
-  $("sendCard").classList.add("hidden"); $("progressCard").classList.remove("hidden");
-  poll();
-}
-function linkBox(url, label) {
-  return `<div class="linkbox"><div class="lb-label">${label}</div>
-    <div class="lb-row"><input readonly value="${esc(url)}" onclick="this.select()">
-    <button class="btn primary small" data-copy="${esc(url)}">Copy link</button></div></div>`;
-}
-async function poll() {
-  if (!currentJob) return;
-  let j;
-  try { j = await api("/api/jobs/" + currentJob); } catch (e) { pollTimer = setTimeout(poll, 4000); return; }
-  const running = j.status === "queued" || j.status === "working";
-  $("pTitle").textContent = running ? "Working…" : j.status === "failed" ? "Stopped" : j.failed.length ? "Done, but some emails failed" : "All done ✅";
-  $("pStep").textContent = j.step || "";
-  $("pBar").style.width = (100 * (j.step_progress || 0)).toFixed(1) + "%";
-  $("pLog").textContent = j.log.join("\n"); $("pLog").scrollTop = 1e9;
-  if (running) { pollTimer = setTimeout(poll, 1500); return; }
-
-  $("pHint").classList.add("hidden");
-  let html = "";
-  if (j.status === "failed") html += `<div class="notice bad"><b>The job stopped:</b> ${esc(j.error)}</div>`;
-  if (j.status !== "failed" && j.share_url) {
-    html += linkBox(j.share_url, "Download link to send to people");
-    if (j.expires_at) html += `<div class="hint">Direct download until ${new Date(j.expires_at).toLocaleString()}. After that the page still links to Google Drive. <a href="${esc(j.share_url)}" target="_blank">Preview the page</a></div>`;
-  }
-  const vids = j.videos.map((v, i) => v.link ? `<li><span class="fname">${esc(v.title)}<small>${v.size_mb ? v.size_mb + " MB" : ""}</small></span>
-      <a href="${esc(v.link)}" target="_blank">Drive</a>
-      <button class="link-btn" data-copy="${esc(v.link)}">Copy Drive link</button>
-      ${v.download ? `<a href="/api/jobs/${j.id}/video/${i}">Download</a>` : ""}</li>` : "").join("");
-  if (vids) html += `<ul class="files done">${vids}</ul>`;
-  if (j.sent.length) html += `<div class="notice good"><b>Sent to ${j.sent.length} ${j.sent.length === 1 ? "person" : "people"}${j.test_only ? " (test, only you)" : ""}:</b>
-      <ul>${j.sent.map(p => `<li>${esc(p.name || p.email)} <span class="hint">${p.name ? esc(p.email) : ""}</span></li>`).join("")}</ul></div>`;
-  if (j.failed.length) html += `<div class="notice bad"><b>Not sent to ${j.failed.length}:</b>
-      <ul>${j.failed.map(p => `<li>${esc(p.email)}: ${esc(p.reason)}</li>`).join("")}</ul>
-      <button class="btn small" onclick="retry('${j.id}')">Try these again</button></div>`;
-  if (j.sent.length || j.failed.length) html += `<p><a href="/api/jobs/${j.id}/report.csv">Download the send report (CSV)</a></p>`;
-  if (j.share_url) html += `<p><button class="link-btn danger" onclick="unshare('${j.id}')">Turn off this download link</button></p>`;
-  $("resultBox").innerHTML = html;
-  $("newBtn").classList.remove("hidden");
-  loadHistory();
-}
-async function retry(id) {
-  try { await api(`/api/jobs/${id}/retry`, {method: "POST"}); watchJob(id); } catch (e) { alert(e.message); }
-}
-async function unshare(id) {
-  if (!confirm("Turn off this download link? People who open it will see 'link not found'. The Google Drive link keeps working.")) return;
-  await api(`/api/jobs/${id}/unshare`, {method: "POST"}); toast("Link turned off."); poll();
-}
-
-async function loadHistory() {
-  const rows = await api("/api/jobs");
-  const label = {queued: "Waiting", working: "Working", done: "✅ Done", done_with_errors: "⚠️ Some failed", failed: "❌ Stopped"};
-  $("historyTable").innerHTML = rows.length ? rows.map(r => `<tr>
-     <td>${new Date(r.created_at).toLocaleString()}</td><td>${esc(r.videos.join(", "))}</td>
-     <td>${label[r.status] || r.status}</td><td>${r.link_only ? "Link only" : `${r.sent} sent${r.failed ? `, ${r.failed} failed` : ""}`}</td>
-     <td class="actions">${r.share_url ? `<button class="link-btn" data-copy="${esc(r.share_url)}">Copy link</button>` : ""}
-     <a href="#" onclick="watchJob('${r.id}');window.scrollTo(0,0);return false">Open</a></td></tr>`).join("")
-    : `<tr><td class="hint">Nothing yet.</td></tr>`;
-}
-
-document.addEventListener("click", e => { const b = e.target.closest("[data-copy]"); if (b) copy(b.dataset.copy); });
-
-const qp = new URLSearchParams(location.search);
-if (qp.get("google") === "connected") history.replaceState(null, "", "/");
-loadStatus().catch(e => alert(e.message));
-loadHistory();
-</script>
+<script type="module" src="/assets/app.js"></script>
 </body>
 </html>

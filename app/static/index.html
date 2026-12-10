@@ -17,7 +17,7 @@
     <button data-view="settings">Settings</button>
   </div>
   <div class="spacer"></div>
-  <nav><span id="gpill" class="pill">Google: checking…</span><span id="uEmail" class="hint" style="margin:0 4px 0 10px"></span><a href="/logout">Log out</a></nav>
+  <nav><span id="myRecord" class="pill ok hidden" style="cursor:help"></span><span id="gpill" class="pill">Google: checking…</span><span id="uEmail" class="hint" style="margin:0 4px 0 10px"></span><a href="/logout">Log out</a></nav>
 </header>
 
 <!-- ============ EDITOR ============ -->
@@ -88,7 +88,8 @@
           <label style="margin:0"><input type="radio" name="size_mode" value="target" checked><span>Fit to a size</span></label>
           <label style="margin:0"><input type="radio" name="size_mode" value="quality"><span>Pick a quality</span></label>
         </div>
-        <div id="targetBox"><label for="target_gb">Final file size (GB)</label><input type="number" id="target_gb" min="0.1" max="200" step="0.1"></div>
+        <div id="targetBox"><label for="target_gb">Final file size (GB)</label><input type="number" id="target_gb" min="0.1" max="200" step="0.1">
+          <div class="sizechips" id="sizeChips"><button type="button" data-gb="0.1">Chat app · 100 MB</button><button type="button" data-gb="1">Quick review · 1 GB</button><button type="button" data-gb="3">Long recording · 3 GB</button><button type="button" data-gb="8">Top quality · 8 GB</button></div></div>
         <div id="qualityBox" class="hidden"><label for="quality">Quality</label>
           <select id="quality"><option value="high">High (bigger file)</option><option value="balanced">Balanced</option><option value="small">Small (smaller file)</option></select></div>
         <label for="codec">Format</label>

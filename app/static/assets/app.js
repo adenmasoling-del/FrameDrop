@@ -175,7 +175,43 @@ async function loadStatus() {
     $("logoPrev").src = u; $("ovLogo").src = u;
   } else logoImg = null;
   for (const id of ["logoPrev", "logoDel"]) $(id).classList.toggle("hidden", !status.has_logo);
+  // size picked in the calculator on the home page: use it once
+  try {
+    const want = Number(localStorage.getItem("fd_target"));
+    if (want > 0) {
+      localStorage.removeItem("fd_target");
+      const gb = Math.max(0.1, Math.round(want * 10) / 10);
+      setVal("size_mode", "target"); setVal("target_gb", gb);
+      setTimeout(() => toast(`Your size from the home page is set: ${gb} GB. Drop in your video.`), 400);
+    }
+  } catch {}
+  showRecord();
   updateMode(); countRecipients(); updateName(); updateExportOptions(); updateOverlay();
+}
+
+// ------------------------------------------------------------------ your record: how much FrameDrop has saved you
+const recKey = () => "fd_stats_" + (status?.user?.email || "me");
+function getRecord() { try { return JSON.parse(localStorage.getItem(recKey())) || {}; } catch { return {}; } }
+function fmtHours(sec) { return sec < 3600 ? Math.max(1, Math.round(sec / 60)) + " min" : (sec / 3600).toFixed(sec < 36000 ? 1 : 0) + " hours"; }
+const upSec = bytes => bytes * 8 / 10e6;   // on a 10 Mbit/s connection
+function showRecord() {
+  const r = getRecord(), el = $("myRecord"); if (!el) return;
+  if (!r.videos) { el.classList.add("hidden"); return; }
+  const saved = Math.max(0, (r.inB || 0) - (r.outB || 0));
+  el.textContent = `🏆 ${fmtBytes(saved)} saved`;
+  el.title = `${r.videos} video${r.videos > 1 ? "s" : ""} made smaller with FrameDrop. That's about ${fmtHours(upSec(saved))} of uploading you didn't have to wait for (on a 10 Mbit/s connection).`;
+  el.classList.remove("hidden");
+}
+function usedSourceBytes() {
+  return segs.reduce((a, s) => { const m = mediaById(s.mediaId); return a + (m && m.duration ? (s.out - s.in) / m.duration * m.size : 0); }, 0);
+}
+function recordWin(inB, outB) {
+  try {
+    const r = getRecord(); r.videos = (r.videos || 0) + 1; r.inB = (r.inB || 0) + inB; r.outB = (r.outB || 0) + outB;
+    localStorage.setItem(recKey(), JSON.stringify(r)); showRecord();
+    const cut = inB - outB;
+    return cut > 0 ? `${fmtBytes(cut)} lighter, about ${fmtHours(upSec(cut))} less uploading. In total FrameDrop has saved you ${fmtBytes(r.inB - r.outB)} over ${r.videos} video${r.videos > 1 ? "s" : ""}.` : "";
+  } catch { return ""; }
 }
 
 // ------------------------------------------------------------------ views
@@ -647,6 +683,11 @@ async function updateExportOptions() {
   updateButtons();
 }
 for (const id of ["resolution", "fps", "target_gb", "quality", "codec"]) $(id).addEventListener("input", updateExportOptions);
+document.querySelectorAll("#sizeChips button").forEach(b => b.onclick = () => {
+  setVal("size_mode", "target"); setVal("target_gb", b.dataset.gb);
+  $("target_gb").dispatchEvent(new Event("input")); document.querySelector("input[name=size_mode]:checked")?.dispatchEvent(new Event("change", {bubbles: true}));
+  updateExportOptions();
+});
 document.querySelectorAll("input[name=size_mode]").forEach(r => r.onchange = updateExportOptions);
 
 // naming (same rules as the server)
@@ -993,6 +1034,7 @@ async function runExport() {
     vsrc.close();
     await audioJob; asrc?.close();
     vDone = p.dur;
+    const srcB = usedSourceBytes();
     setStep(saving ? "Finishing the file…" : "Finishing the upload…");
     await output.finalize();
     if (saving) {
@@ -1000,12 +1042,14 @@ async function runExport() {
       clearInterval(stats); showStats(p, p.dur, frames, t0, uploader);
       $("mTitle").textContent = "Saved ✓"; setStep(`${name} · ${fmtBytes(size)}`);
       $("mResult").innerHTML = `<div class="notice ok">${saveHandle ? "Saved to the place you picked on this computer." : "Your browser downloaded the file (check your Downloads folder)."} You can send it any way you like.</div>`;
+      const win = recordWin(srcB, size); if (win) $("mResult").insertAdjacentHTML("beforeend", `<div class="hint" style="margin-top:8px">🏆 ${esc(win)}</div>`);
       $("mHint").classList.add("hidden"); $("mCancel").classList.add("hidden"); $("mClose").classList.remove("hidden");
       current = null; return;
     }
     const file = await uploader.result;
     clearInterval(stats); showStats(p, p.dur, frames, t0, uploader);
     if (!file || !(file.id || file.key)) throw new Error("The upload was not confirmed. Please try again.");
+    const win = recordWin(srcB, Number(file.size) || uploader.uploaded); if (win) setTimeout(() => toast("🏆 " + win.split(". ")[0]), 1500);
 
     setStep(mode() === "email" ? "Uploaded. Sharing and emailing…" : "Uploaded. Making your link…");
     const job = await postJSON("/api/sends", {

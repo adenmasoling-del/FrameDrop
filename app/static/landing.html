@@ -67,6 +67,18 @@
   .plan ul{list-style:none;padding:0;margin:16px 0 20px;flex:1}.plan li{padding:6px 0 6px 24px;position:relative;color:var(--text);font-size:13.5px}
   .plan li:before{content:"✓";position:absolute;left:0;color:var(--accent);font-weight:800}
   .plan li.no{color:var(--dim)}.plan li.no:before{content:"–";color:var(--dim)}
+  .calc-go{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}.calc-go .btn{width:100%;justify-content:center;text-align:center;box-sizing:border-box}
+  .calc-go .next{margin:12px 0 0;padding-left:20px;color:var(--muted);font-size:13px;line-height:1.6}.calc-go .next b{color:var(--white)}
+  .keys{display:flex!important;flex-direction:column;gap:8px;margin:16px 0 18px;flex:1}.keys>div{display:flex!important;width:100%;box-sizing:border-box;justify-content:space-between;gap:10px;border-bottom:1px dashed var(--line);padding-bottom:7px;font-size:13px;color:var(--muted)}.keys b{color:var(--white);font-size:14px;text-align:right}
+  .everyplan{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin:0 0 18px;color:var(--text);font-size:14px}.everyplan b{color:var(--white)}
+  .cmpwrap{overflow-x:auto;margin-top:26px;border:1px solid var(--line);border-radius:16px}
+  table.cmp{width:100%;border-collapse:collapse;min-width:640px;font-size:13.5px}
+  table.cmp th,table.cmp td{padding:11px 14px;border-bottom:1px solid var(--line);text-align:center}
+  table.cmp th:first-child,table.cmp td:first-child{text-align:left;color:var(--muted)}
+  table.cmp thead th{background:var(--raised);color:var(--white);font-size:14px}table.cmp thead th.hotc{color:var(--accent)}
+  table.cmp tr.grp td{background:rgba(255,255,255,.02);color:var(--white);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.06em;text-align:left}
+  table.cmp td.y{color:var(--accent);font-weight:800}table.cmp td.n{color:var(--dim)}table.cmp td b{color:var(--white)}
+  table.cmp tr:last-child td{border-bottom:0}
   .faq details{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:10px}
   .faq summary{cursor:pointer;font-weight:600;color:var(--white)}.faq p{color:var(--muted);margin:10px 0 0}
   .final{text-align:center;background:linear-gradient(135deg,rgba(26,163,255,.16),rgba(26,163,255,.03));border:1px solid rgba(26,163,255,.3);border-radius:24px;padding:46px 22px}
@@ -141,6 +153,10 @@
       <div class="bar big"><i class="b" id="cBarB"></i><em id="cTo"></em></div>
       <div class="slide"><span>Pick your size</span><input type="range" id="cSize" min="0" max="1000" step="1"><b id="cSizeTxt"></b></div>
       <div class="chips"><span class="chip" id="cX"></span><span class="chip" id="cQ"></span><span class="chip" id="cRes"></span></div>
+      <div class="calc-go">
+        <a class="btn primary glow" id="cGo" href="/login?new=1">Make my video this size, free</a>
+        <ol class="next"><li><b>Create a free account</b> in 30 seconds. No card.</li><li><b>Drop in your video.</b> The size you picked here is already set.</li><li><b>Save it or send a link</b> the moment it's done.</li></ol>
+      </div>
       <div class="hint" style="margin-top:10px">Upload times on a 10 Mbit/s connection. Estimates, real results depend on the footage.</div>
     </div>
   </div>
@@ -219,18 +235,18 @@
   <div class="about">
     <div>
       <span class="eyebrow">About FrameDrop</span>
-      <h2 class="t" style="margin-top:14px">Built by a football performance analyst, for everyone</h2>
-      <p>I'm a football performance analyst. After every game, coaches want the footage as soon as possible. I used to compress the match in one app, upload it with another, and add the logo and clock somewhere else. It took hours.</p>
-      <p>Working next to scouts and social media teams, I saw them fight the same battle: scouts cutting a player's clips from full games to send to clubs, social media staff racing to get the moment online before it's old news. Different jobs, same problem: videos that are too big and tools that are too slow.</p>
-      <p>FrameDrop is the answer for all of us. A timeline to cut, your logo and clock on the video, compression to the size you choose, and a link that's ready the moment it's done. It does the work for you, whoever you are and whatever you film.</p>
+      <h2 class="t" style="margin-top:14px">For everyone whose videos are too big to send</h2>
+      <p>You've finished filming. Now the hard part starts. The file is 80 GB, the upload says nine hours, the chat app says "file too large", and someone is already asking "is it ready yet?"</p>
+      <p>Analysts live this every week: we compress files all day because coaches want the game tonight, not tomorrow. Scouts send clips to clubs, social media teams race the clock, filmmakers deliver to clients, teachers share lessons, and businesses send training. Different jobs, same wall: the video is too big and the tools are too slow or too many.</p>
+      <p>FrameDrop was built by a performance analyst who hit that wall after every match and was tired of using one app to compress, another to send and a third to add the logo. Now it's one place: cut it, brand it, shrink it to the size you choose, and the link is ready the moment it's done. Free to compress, as often as you like.</p>
       <a class="btn" href="/about" style="margin-top:6px">Read the full story</a>
     </div>
     <div class="about-card">
-      <div class="ab-row"><span>Made for</span><b>Analysts, scouts, social media teams and you</b></div>
-      <div class="ab-row"><span>Before</span><b>3 apps, hours of waiting</b></div>
-      <div class="ab-row"><span>With FrameDrop</span><b class="hl">1 app, link ready when it's done</b></div>
-      <div class="ab-row"><span>Timeline, logo, clock</span><b>Built in</b></div>
+      <div class="ab-row"><span>Your problem</span><b>A video too big to send, needed today</b></div>
+      <div class="ab-row"><span>The old way</span><b>3 apps and hours of waiting</b></div>
+      <div class="ab-row"><span>With FrameDrop</span><b class="hl">1 tab: cut, brand, shrink, send</b></div>
       <div class="ab-row"><span>Compressing</span><b>Free and unlimited</b></div>
+      <div class="ab-row"><span>Built by</span><b>Someone who does it every matchday</b></div>
     </div>
   </div>
 </div></section>
@@ -239,24 +255,51 @@
   <h2 class="t">Compressing is free. Forever.</h2>
   <p class="s">Every plan compresses and edits without limits, with every export option. You only pay if you want FrameDrop to store and share your videos for longer.</p>
   <div class="toggle"><button class="on" data-p="m">Monthly</button><button data-p="y">Yearly <span class="save">2 months free</span></button></div>
+  <div class="everyplan"><b>Every plan, even Free:</b> unlimited compressing and editing, every export option from 480p to 6K, saving to your computer, and sending through your own Google Drive. You only pay for FrameDrop to store and share for you.</div>
   <div class="plans">
-    <div class="plan"><h3>Free</h3><div class="for">For everyone. No card, no catch.</div>
+    <div class="plan"><h3>Free</h3><div class="for">You send videos now and then.</div>
       <div class="price">$0</div>
-      <ul><li>Unlimited compressing and editing</li><li>Every export option (480p to 6K)</li><li>Save to your computer, no limits</li><li>Send through your own Google Drive</li><li>FrameDrop links up to 10 GB, kept 7 days</li></ul>
+      <div class="keys"><div>Storage<b>Links only</b></div><div>Biggest link<b>10 GB</b></div><div>Links last<b>7 days</b></div><div>People<b>1</b></div></div>
       <a class="btn" href="/login?new=1">Start free</a></div>
-    <div class="plan hot"><h3>Plus</h3><div class="for">For people who send every week.</div>
+    <div class="plan hot"><h3>Plus</h3><div class="for">You send videos every week.</div>
       <div class="price" data-m="$7" data-y="$70">$7<small> /month</small></div>
-      <ul><li>Everything in Free</li><li>250 GB FrameDrop storage</li><li>Links of any size, kept 30 days</li><li>Your logo and name on the share page</li><li>Email your list from FrameDrop</li></ul>
+      <div class="keys"><div>Storage<b>250 GB</b></div><div>Biggest link<b>Any size</b></div><div>Links last<b>30 days</b></div><div>People<b>1</b></div></div>
       <a class="btn primary glow" href="/login?new=1&plan=plus">Choose Plus</a></div>
-    <div class="plan"><h3>Pro</h3><div class="for">For professionals and busy creators.</div>
+    <div class="plan"><h3>Pro</h3><div class="for">You keep an archive of links.</div>
       <div class="price" data-m="$16" data-y="$160">$16<small> /month</small></div>
-      <ul><li>Everything in Plus</li><li>750 GB FrameDrop storage</li><li>Links kept as long as you like</li><li>Password-protected links</li><li>Alerts when someone downloads</li></ul>
+      <div class="keys"><div>Storage<b>750 GB</b></div><div>Biggest link<b>Any size</b></div><div>Links last<b>As long as you like</b></div><div>People<b>1</b></div></div>
       <a class="btn" href="/login?new=1&plan=pro">Choose Pro</a></div>
-    <div class="plan"><h3>Team</h3><div class="for">For clubs, schools, studios and churches.</div>
+    <div class="plan"><h3>Team</h3><div class="for">Your whole staff shares videos.</div>
       <div class="price" data-m="$39" data-y="$390">$39<small> /month</small></div>
-      <ul><li>Everything in Pro</li><li>5 people ($7 per extra person)</li><li>2 TB shared storage</li><li>Your organisation's branding on every link</li><li>One invoice for the team</li></ul>
+      <div class="keys"><div>Storage<b>2 TB shared</b></div><div>Biggest link<b>Any size</b></div><div>Links last<b>As long as you like</b></div><div>People<b>5 (+$7 each)</b></div></div>
       <a class="btn" href="/login?new=1&plan=team">Choose Team</a></div>
   </div>
+  <div class="cmpwrap"><table class="cmp">
+    <thead><tr><th>Compare plans</th><th>Free</th><th class="hotc">Plus</th><th>Pro</th><th>Team</th></tr></thead>
+    <tbody>
+      <tr><td>Price per month</td><td><b>$0</b></td><td><b>$7</b></td><td><b>$16</b></td><td><b>$39</b></td></tr>
+      <tr><td>Price per year (2 months free)</td><td><b>$0</b></td><td><b>$70</b></td><td><b>$160</b></td><td><b>$390</b></td></tr>
+      <tr class="grp"><td colspan="5">Make your video</td></tr>
+      <tr><td>Compress to the size you choose</td><td>Unlimited</td><td>Unlimited</td><td>Unlimited</td><td>Unlimited</td></tr>
+      <tr><td>Timeline: cut, trim, reorder</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+      <tr><td>Logo and match clock on the video</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+      <tr><td>Every export option (480p to 6K, 24 to 60 fps)</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+      <tr><td>Save to your computer</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+      <tr class="grp"><td colspan="5">Send and share</td></tr>
+      <tr><td>Send through your own Google Drive</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+      <tr><td>FrameDrop storage</td><td>Links only</td><td><b>250 GB</b></td><td><b>750 GB</b></td><td><b>2 TB shared</b></td></tr>
+      <tr><td>Biggest FrameDrop link</td><td>10 GB</td><td>Any size</td><td>Any size</td><td>Any size</td></tr>
+      <tr><td>How long links last</td><td>7 days</td><td>30 days</td><td>As long as you like</td><td>As long as you like</td></tr>
+      <tr><td>Watch before downloading</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+      <tr><td>Email your list from FrameDrop</td><td class="n">–</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+      <tr><td>Your logo and name on the share page</td><td class="n">–</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+      <tr><td>Password-protected links</td><td class="n">–</td><td class="n">–</td><td class="y">✓</td><td class="y">✓</td></tr>
+      <tr><td>Alerts when someone downloads</td><td class="n">–</td><td class="n">–</td><td class="y">✓</td><td class="y">✓</td></tr>
+      <tr class="grp"><td colspan="5">Account</td></tr>
+      <tr><td>People</td><td>1</td><td>1</td><td>1</td><td>5 (+$7 each)</td></tr>
+      <tr><td>One invoice for the organisation</td><td class="n">–</td><td class="n">–</td><td class="n">–</td><td class="y">✓</td></tr>
+    </tbody>
+  </table></div>
   <p class="hint" style="margin-top:14px">Just one big send? Pay $2 for a single link up to 100 GB, kept 14 days. Prices in US dollars, open to customers worldwide. Cards and PayPal accepted. {{VAT_NOTE}} Paid plans renew automatically until you cancel; see <a href="/refunds">Cancellations & refunds</a>.</p>
 </div></section>
 
@@ -291,7 +334,7 @@ const PRESETS = [
   ["Business", "Training webinar", 8, 60, 0.5]];
 const $c = id => document.getElementById(id);
 let cur = 0;
-const fmtSize = gb => gb >= 1 ? (gb >= 10 ? gb.toFixed(0) : gb.toFixed(1)) + " GB" : Math.max(1, Math.round(gb * 1000)) + " MB";
+const fmtSize = gb => gb >= 1 ? (gb >= 10 ? gb.toFixed(0) : String(+gb.toFixed(1))) + " GB" : Math.max(1, Math.round(gb * 1000)) + " MB";
 const fmtUp = gb => { const s = gb * 8e9 / 10e6; return s < 90 ? Math.round(s) + " sec" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(s < 36000 ? 1 : 0) + " hours"; };
 // slider is logarithmic between 1% of the original and the original
 const sizeFromSlider = (orig, v) => orig * Math.pow(10, (v / 1000 - 1) * 2);
@@ -314,6 +357,7 @@ function draw() {
   const [q, res] = quality(out, min);
   $c("cX").textContent = (orig / out >= 1.5 ? Math.round(orig / out) + "× smaller" : "About the same size");
   $c("cQ").textContent = q; $c("cRes").textContent = "Suggested: " + res;
+  $c("cGo").textContent = `Make my ${fmtSize(out)} version now, free`; $c("cGo").dataset.gb = out;
 }
 function pick(i) {
   cur = i; const [, , gb, min, target] = PRESETS[i];
@@ -326,6 +370,7 @@ $c("whoTabs").innerHTML = PRESETS.map((p, i) => `<button type="button" title="${
 document.querySelectorAll("#whoTabs button").forEach((b, i) => b.onclick = () => pick(i));
 ["cGB", "cMin", "cSize"].forEach(id => $c(id).addEventListener("input", draw));
 pick(0);
+$c("cGo").addEventListener("click", () => { try { localStorage.setItem("fd_target", String(Math.max(0.1, Number($c("cGo").dataset.gb)))); } catch {} });
 document.querySelectorAll(".toggle button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".toggle button").forEach(x => x.classList.toggle("on", x === b));
   const y = b.dataset.p === "y";

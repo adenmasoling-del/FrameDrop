@@ -61,7 +61,7 @@ DEFAULTS = {
     # where {links} in the email points: "share" = your download page, "drive" = Google Drive
     "link_target": "share",
     # look of the app and of the download page people receive
-    "brand_name": "Video Sender",
+    "brand_name": "FrameDrop",
     "brand_tagline": "Match videos, ready to watch",
     "accent_color": "#2f6bff",
 }

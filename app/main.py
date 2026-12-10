@@ -531,7 +531,7 @@ def business() -> dict:
         "BUSINESS_EMAIL": os.environ.get("BUSINESS_EMAIL", "contact email coming soon").strip(),
         "BUSINESS_ADDRESS": os.environ.get("BUSINESS_ADDRESS", "South Africa").strip(),
         "BUSINESS_REG": (f" · Reg. {reg}" if reg else "") + (f" · VAT {vat}" if vat else ""),
-        "VAT_NOTE": "Prices include VAT." if vat else "No VAT is charged.",
+        "VAT_NOTE": "VAT or sales tax for your country is added at checkout where it applies.",
         "PUBLIC_URL": PUBLIC_URL,
     }
 

@@ -582,7 +582,7 @@ function sourceInfo() {
   return {aspect: first.width / first.height, maxH: Math.max(...used.map(m => m.height)), maxW: Math.max(...used.map(m => m.width)),
           maxFps: Math.max(...used.map(m => m.fps || 30)), hasAudio: used.some(m => m.at), used};
 }
-const RES = [["720", 720, "720p HD"], ["1080", 1080, "1080p Full HD"], ["1440", 1440, "1440p 2K"], ["2160", 2160, "2160p 4K"], ["3456", 3456, "6K"]];
+const RES = [["480", 480, "480p (WhatsApp, small)"], ["720", 720, "720p HD"], ["1080", 1080, "1080p Full HD"], ["1440", 1440, "1440p 2K"], ["2160", 2160, "2160p 4K"], ["3456", 3456, "6K"]];
 function outDims() {
   const si = sourceInfo(); if (!si) return null;
   const r = getVal("resolution");

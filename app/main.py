@@ -125,13 +125,13 @@ def clean_settings(s: dict) -> None:
     s["brand_name"] = (s.get("brand_name") or DEFAULTS["brand_name"])[:60]
     s["brand_tagline"] = (s.get("brand_tagline") or "")[:120]
     s["name_template"] = (s.get("name_template") or DEFAULTS["name_template"])[:120]
-    if s.get("resolution") not in ("original", "720", "1080", "1440", "2160", "3456"):
+    if s.get("resolution") not in ("original", "480", "720", "1080", "1440", "2160", "3456"):
         s["resolution"] = "1080"
     if s.get("size_mode") not in ("target", "quality"):
         s["size_mode"] = "target"
     if s.get("quality") not in ("high", "balanced", "small"):
         s["quality"] = "balanced"
-    if s.get("fps") not in ("original", "60", "50", "30", "25"):
+    if s.get("fps") not in ("original", "60", "50", "30", "25", "24"):
         s["fps"] = "original"
     if s.get("codec") not in ("auto", "avc", "hevc"):
         s["codec"] = "auto"

@@ -62,6 +62,21 @@
   footer.site{border-top:1px solid var(--line);margin-top:40px;padding:28px 0 40px;color:var(--dim);font-size:13px}
   footer.site .cols{display:flex;gap:30px;flex-wrap:wrap;justify-content:space-between}
   footer.site a{color:var(--muted);text-decoration:none;margin-right:16px}footer.site a:hover{color:var(--white)}
+  .shot{position:relative;border-radius:18px;border:1px solid var(--line-2);background:var(--panel);overflow:visible;
+    box-shadow:0 50px 140px rgba(0,0,0,.7),0 0 0 1px rgba(26,163,255,.12)}
+  .shot img{display:block;width:100%;height:auto;border-radius:0 0 18px 18px}
+  .shot-bar{height:34px;display:flex;align-items:center;gap:7px;padding:0 14px;border-bottom:1px solid var(--line);border-radius:18px 18px 0 0;background:#0d1014}
+  .shot-bar i{width:10px;height:10px;border-radius:50%;background:#2a313b}.shot-bar span{margin-left:10px;font-size:12px;color:var(--dim)}
+  .tag{position:absolute;font-size:13px;font-weight:600;color:#00111d;background:var(--accent);padding:7px 12px;border-radius:10px;
+    box-shadow:0 10px 30px rgba(26,163,255,.35);white-space:nowrap}
+  .tag.t1{left:38%;bottom:20%}.tag.t2{left:2%;bottom:3%}.tag.t3{right:24%;top:52%}.tag.t4{left:34%;top:24%}
+  .keys{display:flex;gap:16px;flex-wrap:wrap;margin-top:22px;color:var(--muted);font-size:14px}
+  kbd{font-family:var(--mono);font-size:12px;background:var(--raised-2);border:1px solid var(--line-2);border-bottom-width:2px;border-radius:6px;padding:2px 7px;color:var(--text)}
+  .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .opt{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+  .opt h4{margin:0 0 12px;color:var(--white);font-size:15px}
+  .opt .chip.on{background:rgba(26,163,255,.16);border-color:var(--accent);color:var(--white)}
+  @media (max-width:900px){.opts{grid-template-columns:1fr}.tag{display:none}}
   @media (max-width:900px){.hero{grid-template-columns:1fr}.grid3{grid-template-columns:1fr}.plans{grid-template-columns:1fr 1fr}.nav a.l.hide-m{display:none}}
   @media (max-width:560px){.plans{grid-template-columns:1fr}}
 </style>
@@ -71,6 +86,7 @@
   <nav class="nav">
     <a class="brand" href="/"><img class="b-icon" src="/assets/brand/framedrop-icon.png" alt=""><img class="b-word" src="/assets/brand/framedrop-wordmark.png" alt="FrameDrop"></a>
     <span class="sp"></span>
+    <a class="l hide-m" href="#editor">Editor</a>
     <a class="l hide-m" href="#features">Features</a>
     <a class="l hide-m" href="#pricing">Pricing</a>
     <a class="l" href="/login">Log in</a>
@@ -86,7 +102,7 @@
         <a class="btn primary glow" href="/login?new=1">Create a free account</a>
         <a class="btn" href="#pricing">See prices</a>
       </div>
-      <div class="small-note">Compressing is free and unlimited, up to 6K. No card needed.</div>
+      <div class="small-note">Compressing is free and unlimited. No card needed.</div>
     </div>
     <div class="meter" id="meter">
       <div class="row"><span id="mWhat">Full match from a drone</span><span id="mSpec">4K · 90 min</span></div>
@@ -100,13 +116,40 @@
   </div>
 </div>
 
+<section id="editor"><div class="wrap">
+  <h2 class="t">This is what you work in</h2>
+  <p class="s">Your clips at the bottom, a big preview in the middle, export choices on the right. Split, trim, delete and undo like any editor, with keyboard shortcuts for speed.</p>
+  <div class="shot">
+    <div class="shot-bar"><i></i><i></i><i></i><span>framedrop · Editor</span></div>
+    <img src="/assets/brand/editor-preview.jpg" alt="The FrameDrop editor: media on the left, video preview in the middle, export settings on the right and a timeline with clips at the bottom" loading="lazy">
+    <div class="tag t1">✂ Split at the playhead</div>
+    <div class="tag t2">⇔ Drag edges to trim</div>
+    <div class="tag t3">◎ Pick a size, see the quality</div>
+    <div class="tag t4">⏱ Match clock & logo</div>
+  </div>
+  <div class="keys"><span><kbd>S</kbd> split</span><span><kbd>Del</kbd> delete</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</span><span><kbd>Space</kbd> play</span><span><kbd>[</kbd> <kbd>]</kbd> nudge</span><span>drag to reorder</span></div>
+</div></section>
+
+<section id="options"><div class="wrap">
+  <h2 class="t">Export it your way</h2>
+  <p class="s">The choices you know from video editors, explained in plain words. FrameDrop tells you if your computer can't do one.</p>
+  <div class="opts">
+    <div class="opt"><h4>Resolution</h4><div class="chips"><span class="chip">480p</span><span class="chip">720p</span><span class="chip on">1080p</span><span class="chip">2K</span><span class="chip">4K</span><span class="chip">6K</span><span class="chip">Keep original</span></div></div>
+    <div class="opt"><h4>Frame rate</h4><div class="chips"><span class="chip">24</span><span class="chip">25</span><span class="chip">30</span><span class="chip">50</span><span class="chip">60 fps</span><span class="chip on">Keep original</span></div></div>
+    <div class="opt"><h4>Size or quality</h4><div class="chips"><span class="chip on">Exact size (e.g. 3 GB)</span><span class="chip">High</span><span class="chip">Balanced</span><span class="chip">Small</span></div></div>
+    <div class="opt"><h4>Format</h4><div class="chips"><span class="chip on">Automatic</span><span class="chip">H.264 · plays everywhere</span><span class="chip">H.265 · about 40% smaller</span></div></div>
+    <div class="opt"><h4>On the video</h4><div class="chips"><span class="chip">Your logo</span><span class="chip">Match clock</span><span class="chip">Clock carries on across halves</span></div></div>
+    <div class="opt"><h4>When it's done</h4><div class="chips"><span class="chip on">Make a link</span><span class="chip">Email a list</span><span class="chip">Save to computer</span></div></div>
+  </div>
+</div></section>
+
 <section id="features"><div class="wrap">
   <h2 class="t">Everything between recording and sharing</h2>
   <p class="s">One place to cut, compress and send, instead of three different apps.</p>
   <div class="grid3">
     <div class="f"><div class="ic">◎</div><h3>Pick the final size</h3><p>Type 3 GB and FrameDrop works out the best quality that fits. Or pick a quality and let the size follow.</p></div>
     <div class="f"><div class="ic">✂</div><h3>Cut like a pro, made simple</h3><p>Split, trim, delete, reorder, undo. Keyboard shortcuts for speed, a timeline anyone understands.</p></div>
-    <div class="f"><div class="ic">▲</div><h3>Up to 6K</h3><p>From quick 720p previews to 4K and 6K masters, using your computer's own graphics chip.</p></div>
+    <div class="f"><div class="ic">▲</div><h3>Small for WhatsApp, sharp for TV</h3><p>From a quick 480p clip for a team chat to a crisp 4K file for the big screen. Same tool, your choice.</p></div>
     <div class="f"><div class="ic">⇪</div><h3>No waiting to upload</h3><p>The file uploads while it is still compressing, so when it's done, your link is ready.</p></div>
     <div class="f"><div class="ic">▶</div><h3>Watch before download</h3><p>People open your link and play the video first. No account needed on their side.</p></div>
     <div class="f"><div class="ic">◆</div><h3>Your brand on it</h3><p>Put your logo and a match clock on the video, and your name on the share page.</p></div>
@@ -131,12 +174,12 @@
 
 <section id="pricing"><div class="wrap">
   <h2 class="t">Compressing is free. Forever.</h2>
-  <p class="s">Every plan compresses and edits without limits, at any quality up to 6K. You only pay if you want FrameDrop to store and share your videos for longer.</p>
+  <p class="s">Every plan compresses and edits without limits, with every export option. You only pay if you want FrameDrop to store and share your videos for longer.</p>
   <div class="toggle"><button class="on" data-p="m">Monthly</button><button data-p="y">Yearly <span class="save">2 months free</span></button></div>
   <div class="plans">
     <div class="plan"><h3>Free</h3><div class="for">For everyone. No card, no catch.</div>
       <div class="price">R0</div>
-      <ul><li>Unlimited compressing and editing</li><li>Any quality up to 6K</li><li>Save to your computer, no limits</li><li>Send through your own Google Drive</li><li>FrameDrop links up to 10 GB, kept 7 days</li></ul>
+      <ul><li>Unlimited compressing and editing</li><li>Every export option (480p to 6K)</li><li>Save to your computer, no limits</li><li>Send through your own Google Drive</li><li>FrameDrop links up to 10 GB, kept 7 days</li></ul>
       <a class="btn" href="/login?new=1">Start free</a></div>
     <div class="plan hot"><h3>Plus</h3><div class="for">For people who send every week.</div>
       <div class="price" data-m="R129" data-y="R1 290">R129<small> /month</small></div>

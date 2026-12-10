@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FrameDrop · Shrink, cut and send big videos</title>
-<meta name="description" content="Compress huge videos (a 150 GB match to 3 GB) right in your browser, cut them like a pro editor, and send a link people can watch before they download.">
-<meta property="og:title" content="FrameDrop · Shrink, cut and send big videos">
-<meta property="og:description" content="Turn a 150 GB recording into 3 GB without losing the detail. Cut, compress and share in one place.">
+<title>FrameDrop · Compress any video to the size you choose</title>
+<meta name="description" content="Free, unlimited video compression in your browser. Pick the size you want, cut what you don't need, and send a link people can watch before they download.">
+<meta property="og:title" content="FrameDrop · Compress any video to the size you choose">
+<meta property="og:description" content="Free and unlimited. Pick a size, keep the quality, send it anywhere.">
 <meta property="og:image" content="{{PUBLIC_URL}}/assets/brand/framedrop-logo-transparent.png">
 <link rel="icon" type="image/png" href="/assets/brand/favicon-64.png"><link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
 <link rel="stylesheet" href="/theme.css">
@@ -32,7 +32,7 @@
   .meter .num{font-family:var(--mono);font-size:42px;font-weight:700;color:var(--white);letter-spacing:-.02em}
   .bar{height:14px;border-radius:9px;background:var(--raised-2);overflow:hidden;margin:6px 0 22px}
   .bar i{display:block;height:100%;border-radius:9px}
-  .bar .a{width:100%;background:#3a4250}.bar .b{width:2%;min-width:10px;background:linear-gradient(90deg,var(--accent),var(--accent-2));box-shadow:0 0 18px var(--accent)}
+  .bar .a{width:100%;background:#3a4250}.bar .b{width:2%;min-width:10px;transition:width .6s ease;background:linear-gradient(90deg,var(--accent),var(--accent-2));box-shadow:0 0 18px var(--accent)}
   .chips{display:flex;gap:8px;flex-wrap:wrap}.chip{font-size:12px;padding:5px 10px;border-radius:99px;background:var(--raised);border:1px solid var(--line);color:var(--text)}
   section{padding:56px 0}
   h2.t{font-size:32px;letter-spacing:-.02em;margin:0 0 8px;color:var(--white)}
@@ -79,23 +79,23 @@
 
   <div class="hero">
     <div>
-      <span class="eyebrow">⚡ Compresses in your browser. Nothing to install.</span>
-      <h1 class="big">Shrink a <em>150 GB</em> match to <em>3 GB</em>. Cut it. Send it.</h1>
-      <p class="lead">FrameDrop turns huge recordings from drones, cameras and phones into small files that still look sharp. Trim and cut them in a simple editor, then send a link people can watch before they download.</p>
+      <span class="eyebrow">⚡ Free · Unlimited · Nothing to install</span>
+      <h1 class="big">Compress any video to <em>the size you choose</em>.</h1>
+      <p class="lead">Drop in any video, from any camera, drone or phone, at any size. Type the size you want and FrameDrop makes it as sharp as it can be at that size. Cut out what you don't need, then save it or send a link people can watch before they download.</p>
       <div class="cta">
         <a class="btn primary glow" href="/login?new=1">Create a free account</a>
         <a class="btn" href="#pricing">See prices</a>
       </div>
-      <div class="small-note">Free forever plan. No card needed.</div>
+      <div class="small-note">Compressing is free and unlimited, up to 6K. No card needed.</div>
     </div>
-    <div class="meter">
-      <div class="row"><span>Full match from a drone</span><span>4K · 90 min</span></div>
-      <div class="num">150 GB</div>
+    <div class="meter" id="meter">
+      <div class="row"><span id="mWhat">Full match from a drone</span><span id="mSpec">4K · 90 min</span></div>
+      <div class="num" id="mFrom">150 GB</div>
       <div class="bar"><i class="a"></i></div>
-      <div class="row"><span>After FrameDrop</span><span>1080p · same 90 min</span></div>
-      <div class="num" style="color:var(--accent-2)">3 GB</div>
-      <div class="bar"><i class="b"></i></div>
-      <div class="chips"><span class="chip">50× smaller</span><span class="chip">Uploads while it compresses</span><span class="chip">Watch before download</span></div>
+      <div class="row"><span>After FrameDrop</span><span id="mTo2">you pick the size</span></div>
+      <div class="num" style="color:var(--accent-2)" id="mTo">3 GB</div>
+      <div class="bar"><i class="b" id="mBar"></i></div>
+      <div class="chips"><span class="chip" id="mX">50× smaller</span><span class="chip">Uploads while it compresses</span><span class="chip">Watch before download</span></div>
     </div>
   </div>
 </div>
@@ -125,38 +125,39 @@
 
 <section><div class="wrap">
   <h2 class="t">Made for anyone with big videos</h2>
-  <p class="s">Started by a football analyst. Useful for everyone who records more than they can send.</p>
-  <div class="who"><span>⚽ Match analysts & coaches</span><span>🚁 Drone pilots</span><span>🎓 Schools & academies</span><span>💍 Wedding & event filmers</span><span>⛪ Churches & live streams</span><span>📹 Content creators</span></div>
+  <p class="s">Started by a football analyst who had to send 150 GB matches. Useful for everyone who records more than they can send.</p>
+  <div class="who"><span>⚽ Sports analysts & coaches</span><span>🚁 Drone pilots</span><span>🎓 Schools & academies</span><span>💍 Wedding & event filmers</span><span>⛪ Churches & live streams</span><span>📹 Content creators</span><span>🎬 Film students</span><span>🏢 Businesses & trainers</span></div>
 </div></section>
 
 <section id="pricing"><div class="wrap">
-  <h2 class="t">Simple prices in rand</h2>
-  <p class="s">Start free. Upgrade when you need more storage or quality. Cancel any time.</p>
+  <h2 class="t">Compressing is free. Forever.</h2>
+  <p class="s">Every plan compresses and edits without limits, at any quality up to 6K. You only pay if you want FrameDrop to store and share your videos for longer.</p>
   <div class="toggle"><button class="on" data-p="m">Monthly</button><button data-p="y">Yearly <span class="save">2 months free</span></button></div>
   <div class="plans">
-    <div class="plan"><h3>Free</h3><div class="for">Try it out and send the odd video.</div>
+    <div class="plan"><h3>Free</h3><div class="for">For everyone. No card, no catch.</div>
       <div class="price">R0</div>
-      <ul><li>Editor and compression up to 1080p</li><li>Save to computer, unlimited</li><li>5 GB FrameDrop storage</li><li>Links up to 3 GB, kept 7 days</li><li class="no">Your logo on the share page</li></ul>
+      <ul><li>Unlimited compressing and editing</li><li>Any quality up to 6K</li><li>Save to your computer, no limits</li><li>Send through your own Google Drive</li><li>FrameDrop links up to 10 GB, kept 7 days</li></ul>
       <a class="btn" href="/login?new=1">Start free</a></div>
     <div class="plan hot"><h3>Plus</h3><div class="for">For people who send every week.</div>
       <div class="price" data-m="R129" data-y="R1 290">R129<small> /month</small></div>
-      <ul><li>Up to 4K</li><li>200 GB FrameDrop storage</li><li>Links up to 50 GB, kept 30 days</li><li>Your logo on the share page</li><li>Email your list from FrameDrop</li></ul>
+      <ul><li>Everything in Free</li><li>250 GB FrameDrop storage</li><li>Links of any size, kept 30 days</li><li>Your logo and name on the share page</li><li>Email your list from FrameDrop</li></ul>
       <a class="btn primary glow" href="/login?new=1&plan=plus">Choose Plus</a></div>
-    <div class="plan"><h3>Pro</h3><div class="for">For professionals with 4K and 6K footage.</div>
+    <div class="plan"><h3>Pro</h3><div class="for">For professionals and busy creators.</div>
       <div class="price" data-m="R299" data-y="R2 990">R299<small> /month</small></div>
-      <ul><li>Up to 6K</li><li>500 GB FrameDrop storage</li><li>Any link size, you choose how long</li><li>Password-protected links</li><li>Alerts when someone downloads</li></ul>
+      <ul><li>Everything in Plus</li><li>750 GB FrameDrop storage</li><li>Links kept as long as you like</li><li>Password-protected links</li><li>Alerts when someone downloads</li></ul>
       <a class="btn" href="/login?new=1&plan=pro">Choose Pro</a></div>
-    <div class="plan"><h3>Team</h3><div class="for">For clubs, schools and studios.</div>
+    <div class="plan"><h3>Team</h3><div class="for">For clubs, schools, studios and churches.</div>
       <div class="price" data-m="R749" data-y="R7 490">R749<small> /month</small></div>
-      <ul><li>Everything in Pro</li><li>5 people (R129 per extra person)</li><li>1.5 TB shared storage</li><li>Club branding on every link</li><li>One invoice for the team</li></ul>
+      <ul><li>Everything in Pro</li><li>5 people (R129 per extra person)</li><li>2 TB shared storage</li><li>Your organisation's branding on every link</li><li>One invoice for the team</li></ul>
       <a class="btn" href="/login?new=1&plan=team">Choose Team</a></div>
   </div>
-  <p class="hint" style="margin-top:14px">Prices in South African rand. {{VAT_NOTE}} Paid plans renew automatically until you cancel; see <a href="/refunds">Cancellations & refunds</a>.</p>
+  <p class="hint" style="margin-top:14px">Just one big send? Pay R29 for a single link up to 100 GB, kept 14 days. Prices in South African rand. {{VAT_NOTE}} Paid plans renew automatically until you cancel; see <a href="/refunds">Cancellations & refunds</a>.</p>
 </div></section>
 
 <section class="faq"><div class="wrap">
   <h2 class="t">Questions</h2>
-  <details><summary>Does compressing lose quality?</summary><p>A little, by design, but FrameDrop spends the space where it matters. A 90-minute match at 3 GB in 1080p still shows players, numbers and the ball clearly. You can always pick a bigger size or "High" quality.</p></details>
+  <details><summary>Is there a limit on how big my video can be?</summary><p>No. FrameDrop compresses on your own computer, so there is no upload limit and no cost to you. Hours-long recordings, 100 GB+ files and 6K footage all work. Plans only differ in how much FrameDrop stores and shares for you.</p></details>
+  <details><summary>Does compressing lose quality?</summary><p>A little, by design, but FrameDrop spends the space where it matters, and it shows you an estimate of the quality before you start. Pick a bigger size or "High" quality if you want more detail.</p></details>
   <details><summary>Which computer do I need?</summary><p>A laptop or PC with Chrome or Edge. 4K and 6K need a reasonably recent graphics chip; FrameDrop tells you if yours can't do it. Keep the tab open while it works.</p></details>
   <details><summary>Do the people I send to need an account?</summary><p>No. They open the link, watch, and download.</p></details>
   <details><summary>Who owns my videos?</summary><p>You do. We only store them to deliver your links, and delete them when the link expires or you delete them. See our <a href="/privacy">Privacy Policy</a>.</p></details>
@@ -164,7 +165,7 @@
 </div></section>
 
 <section><div class="wrap"><div class="final">
-  <h2 class="t">Stop waiting on huge uploads</h2>
+  <h2 class="t">Your videos, any size, made easy to send</h2>
   <p class="s" style="margin-bottom:22px">Make your first small, sharp video in the next five minutes.</p>
   <a class="btn primary glow" style="padding:14px 26px;font-size:15px" href="/login?new=1">Create a free account</a>
 </div></div></section>
@@ -175,6 +176,17 @@
 </div></footer></div>
 <script>
 document.getElementById("yr").textContent = new Date().getFullYear();
+const EX = [["Full match from a drone", "4K · 90 min", "150 GB", "3 GB", 2], ["Wedding film", "4K · 45 min", "40 GB", "2 GB", 5],
+            ["Drone flight", "5K · 12 min", "18 GB", "900 MB", 5], ["Phone video of a concert", "1080p · 20 min", "6 GB", "500 MB", 8],
+            ["Lecture recording", "1080p · 2 hours", "12 GB", "700 MB", 6]];
+let exI = 0;
+setInterval(() => {
+  exI = (exI + 1) % EX.length; const [w, sp, f, t, pct] = EX[exI];
+  const set = (id, v) => document.getElementById(id).textContent = v;
+  set("mWhat", w); set("mSpec", sp); set("mFrom", f); set("mTo", t);
+  const ratio = parseFloat(f) * (f.includes("GB") ? 1000 : 1) / (parseFloat(t) * (t.includes("GB") ? 1000 : 1));
+  set("mX", Math.round(ratio) + "× smaller"); document.getElementById("mBar").style.width = pct + "%";
+}, 3200);
 document.querySelectorAll(".toggle button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".toggle button").forEach(x => x.classList.toggle("on", x === b));
   const y = b.dataset.p === "y";

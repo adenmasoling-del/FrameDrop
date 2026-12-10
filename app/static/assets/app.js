@@ -146,6 +146,15 @@ async function loadStatus() {
   $("gpill").textContent = g.connected ? "Google: " + (g.email || "connected") : "Google: not connected";
   $("gpill").className = "pill" + (g.connected ? " ok" : "");
   $("uEmail").textContent = status.user?.email || "";
+  const st = status.storage || {}, keep = $("store").value;
+  $("store").innerHTML = (st.ready ? `<option value="r2">FrameDrop storage</option>` : "")
+    + (g.connected ? `<option value="drive">My Google Drive</option>` : "")
+    + (!st.ready && !g.connected ? `<option value="">Nothing set up yet</option>` : "");
+  if ([...$("store").options].some(o => o.value === keep)) $("store").value = keep;
+  const showHint = () => $("storeHint").textContent = $("store").value === "r2"
+    ? `Kept ${st.keep_days >= 365 ? "for a year" : st.keep_days + " days"}${st.max_link_gb ? `, up to ${st.max_link_gb} GB per link` : ""}. No Google account needed.`
+    : $("store").value === "drive" ? "Stays in your Google Drive until you delete it." : "Connect Google in Settings, or choose Save to computer.";
+  $("store").onchange = showHint; showHint();
   const u = status.user || {};
   $("acctLine").textContent = `${u.email || ""} · ${(u.plan || "free").replace(/^./, c => c.toUpperCase())} plan${u.admin ? " · admin" : ""}`;
   $("inviteLink").value = u.invite_link || "";
@@ -665,6 +674,7 @@ function updateMode() {
   const m = mode(), email = m === "email", save = m === "save";
   $("emailPart").classList.toggle("hidden", !email); $("linkPart").classList.toggle("hidden", m !== "link");
   $("savePart").classList.toggle("hidden", !save);
+  $("storePart").classList.toggle("hidden", save);
   $("goBtn").textContent = email ? "Export & email" : save ? "Export & save" : "Export & make link";
 }
 document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = updateMode);
@@ -762,6 +772,42 @@ class DriveUploader {
   fail(e) { this.error ||= e; this.notify(); this.spaceWaiters.splice(0).forEach(r => r()); }
 }
 
+// Same streaming as DriveUploader, but each 16 MiB piece goes to FrameDrop storage (R2) as one part.
+class R2Uploader extends DriveUploader {
+  constructor(key, uploadId, maxBytes) {
+    super(null); this.key = key; this.uploadId = uploadId; this.maxBytes = maxBytes; this.parts = [];
+  }
+  async send(piece, last) {
+    const n = this.parts.length + 1;
+    if (this.maxBytes && this.offset + piece.byteLength > this.maxBytes)
+      throw new Error(`Free links hold up to ${this.maxBytes / 1e9} GB. Pick a smaller size, save to your computer, or use Google Drive.`);
+    for (let attempt = 1; ; attempt++) {
+      if (this.error) throw this.error;
+      let r = null;
+      try {
+        const {url} = await postJSON("/api/r2/part", {key: this.key, upload_id: this.uploadId, n});
+        r = await fetch(url, {method: "PUT", body: piece});
+      } catch (e) { r = null; }
+      if (r && r.ok) {
+        const etag = r.headers.get("ETag");
+        if (!etag) throw new Error("FrameDrop storage did not confirm a piece (no ETag). The storage needs its upload settings refreshed.");
+        this.parts.push({n, etag});
+        break;
+      }
+      if (r && r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429)
+        throw new Error(`FrameDrop storage refused the upload (${r.status}).`);
+      if (attempt >= 8) throw new Error("Lost the connection to FrameDrop storage. Please check your internet and export again.");
+      await new Promise(res => setTimeout(res, Math.min(30000, 1000 * 2 ** attempt)));
+    }
+    if (!last) return null;
+    return postJSON("/api/r2/complete", {key: this.key, upload_id: this.uploadId, parts: this.parts});
+  }
+  fail(e) {
+    if (!this.error) postJSON("/api/r2/abort", {key: this.key, upload_id: this.uploadId}).catch(() => {});
+    super.fail(e);
+  }
+}
+
 // streaming linear resampler to 48 kHz (keeps continuity between chunks)
 class Resampler {
   constructor(inRate) { this.ratio = inRate / 48000; this.t = 0; this.prev = null; }
@@ -806,7 +852,9 @@ async function runExport() {
   $("formErr").textContent = "";
   if (!support.webcodecs) return $("formErr").textContent = "Open FrameDrop in Chrome or Edge to export.";
   const saving = mode() === "save";
-  if (!saving && !status?.google?.connected) return $("formErr").textContent = "Connect Google first (Settings).";
+  const store = $("store").value;
+  if (!saving && !store) return $("formErr").textContent = "Choose Save to computer, or connect Google in Settings.";
+  if (!saving && (store === "drive" || mode() === "email") && !status?.google?.connected) return $("formErr").textContent = "Connect Google first (Settings).";
   if (mode() === "email" && !$("test_only").checked && !/@/.test($("recipients").value)) return $("formErr").textContent = "Add at least one email address, tick 'Test run', or choose 'Just make a link'.";
   for (const m of p.si.used) if (!m.canDecode) return $("formErr").textContent = `This browser can't decode ${m.name}. Remove it or use Chrome/Edge.`;
   if (!(await canEncodeVideo(p.codec, {width: p.W, height: p.H, bitrate: p.vbr, frameRate: p.fps}).catch(() => false)))
@@ -835,6 +883,11 @@ async function runExport() {
       setStep("Getting ready to save to your computer…");
       uploader = new LocalSaver(saveHandle ? await saveHandle.createWritable() : null);
       target = uploader.target();
+    } else if (store === "r2") {
+      setStep("Starting the upload to FrameDrop storage…");
+      const st = await postJSON("/api/r2/start", {name});
+      uploader = new R2Uploader(st.key, st.upload_id, st.max_bytes);
+      target = new StreamTarget(uploader.writable(), {chunked: true, chunkSize: 4 * 1024 * 1024});
     } else {
       setStep("Starting the upload to your Google Drive…");
       const {upload_url} = await postJSON("/api/drive/start", {name});
@@ -945,11 +998,11 @@ async function runExport() {
     }
     const file = await uploader.result;
     clearInterval(stats); showStats(p, p.dur, frames, t0, uploader);
-    if (!file || !file.id) throw new Error("Google Drive did not confirm the upload.");
+    if (!file || !(file.id || file.key)) throw new Error("The upload was not confirmed. Please try again.");
 
     setStep(mode() === "email" ? "Uploaded. Sharing and emailing…" : "Uploaded. Making your link…");
     const job = await postJSON("/api/sends", {
-      ...collect(), files: [{drive_id: file.id, name, size: Number(file.size) || uploader.uploaded, duration: p.dur, resolution: `${p.W}x${p.H}`}],
+      ...collect(), files: [{...(file.key ? {r2_key: file.key} : {drive_id: file.id}), name, size: Number(file.size) || uploader.uploaded, duration: p.dur, resolution: `${p.W}x${p.H}`}],
       link_only: mode() !== "email", test_only: $("test_only").checked, recipients: $("recipients").value, remember: true});
     await watchJob(job.job_id);
   } catch (err) {

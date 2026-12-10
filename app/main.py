@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import pipeline
+from . import pipeline, storage
 
 os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 
@@ -66,7 +66,7 @@ DEFAULTS = {
     "link_target": "share",
     # look of the app and of the download page people receive
     "brand_name": "FrameDrop",
-    "brand_tagline": "Match videos, ready to watch",
+    "brand_tagline": "Big videos, made easy to send",
     "accent_color": "#1aa3ff",
     # export choices remembered between sends (the compressing happens in the browser)
     "resolution": "1080",
@@ -223,7 +223,44 @@ def too_many_tries(request: Request) -> bool:
     return len(tries) > 12
 
 
+# what each plan gets from FrameDrop storage (compressing and editing are free and unlimited for everyone)
+PLANS = {"free": {"keep_days": 7, "max_link_gb": 10}, "plus": {"keep_days": 30, "max_link_gb": 0},
+         "pro": {"keep_days": 365, "max_link_gb": 0}, "team": {"keep_days": 365, "max_link_gb": 0}}
+
+
+def plan_of(uid: str) -> dict:
+    u = load_users().get(uid, {})
+    return PLANS["pro"] if u.get("admin") else PLANS.get(u.get("plan", "free"), PLANS["free"])
+
+
+def cleanup_storage() -> None:
+    """Delete FrameDrop-stored videos whose link has expired."""
+    if not storage.configured():
+        return
+    t = now()
+    with _lock:
+        jobs = list(_jobs.values())
+    for j in jobs:
+        if not j.get("expires_at") or j["expires_at"] > t:
+            continue
+        changed = False
+        for v in j["videos"]:
+            if v.get("r2_key") and not v.get("r2_deleted"):
+                try:
+                    storage.delete(v["r2_key"])
+                    v["r2_deleted"] = True
+                    changed = True
+                except Exception:
+                    traceback.print_exc()
+        if changed:
+            save_job(j)
+
+
 def cleanup_old_files() -> None:
+    try:
+        cleanup_storage()
+    except Exception:
+        traceback.print_exc()
     cutoff = time.time() - KEEP_DAYS * 86400
     for folder in (UPLOADS, OUTPUTS):
         for f in folder.iterdir():
@@ -337,10 +374,10 @@ def run_job(job: dict) -> None:
     job["status"] = "working"
     log(job, "Started.")
     creds = pipeline.load_credentials(token_path(uid)) if uid else None
-    if creds is None:
-        raise RuntimeError("Google is not connected. Open Settings and click 'Connect Google'.")
     if job.get("kind") == "direct":
         return run_direct_job(job, creds)
+    if creds is None:
+        raise RuntimeError("Google is not connected. Open Settings and click 'Connect Google'.")
 
     folder_id = os.environ.get("DRIVE_FOLDER_ID") or None
     if not folder_id and s.get("drive_folder"):
@@ -401,6 +438,8 @@ def finish_and_email(job: dict, creds) -> None:
         job["status"] = "done"
         log(job, f"Done. Your download link: {share_url(job)}")
         return
+    if creds is None:
+        raise RuntimeError("Emailing people needs Google connected (Settings). Your link is ready on the Sends page.")
     people = job["recipients"]
     if job.get("test_only"):
         if not job.get("sender_email"):
@@ -418,8 +457,13 @@ def finish_and_email(job: dict, creds) -> None:
 def run_direct_job(job: dict, creds) -> None:
     """The browser already compressed the video and put it on Google Drive.
     Share it, then email (or just make the link)."""
-    job["step"] = "Sharing on Google Drive"
+    job["step"] = "Making your link"
     for v in job["videos"]:
+        if v.get("r2_key"):
+            log(job, f"On FrameDrop storage: {v['title']} ({v.get('size_mb')} MB)")
+            continue
+        if creds is None:
+            raise RuntimeError("Google is not connected. Open Settings and click 'Connect Google'.")
         info = pipeline.finish_drive_file(creds, v["drive_id"])
         v["link"] = info.get("webViewLink", "")
         if info.get("size"):
@@ -462,6 +506,12 @@ def _start() -> None:
     load_old_jobs()
     cleanup_old_files()
     threading.Thread(target=worker, daemon=True).start()
+
+    def hourly():
+        while True:
+            time.sleep(3600)
+            cleanup_old_files()
+    threading.Thread(target=hourly, daemon=True).start()
 
 # ---------------------------------------------------------------- pages
 
@@ -658,6 +708,8 @@ def status(request: Request):
                      "invite_link": f"{PUBLIC_URL}/?ref={u.get('ref', '')}" if u.get("ref") else "",
                      "invited": sum(1 for x in load_users().values() if x.get("referred_by") == uid)},
             "google_configured": bool(os.environ.get("GOOGLE_CLIENT_ID")),
+            "storage": {"ready": storage.configured(), "keep_days": plan_of(uid)["keep_days"],
+                        "max_link_gb": plan_of(uid)["max_link_gb"]},
             "email_method": EMAIL_METHOD, "date_formats": list(pipeline.DATE_FORMATS),
             "keep_days": KEEP_DAYS}
 
@@ -825,20 +877,29 @@ async def create_send(request: Request):
     uid = require_login(request)
     body = await request.json()
     creds = pipeline.load_credentials(token_path(uid))
-    if creds is None:
-        raise HTTPException(400, "Connect Google first (Settings, then 'Connect Google').")
     link_only = bool(body.get("link_only"))
     test_only = bool(body.get("test_only")) and not link_only
+    if creds is None and (not link_only or any(f.get("drive_id") for f in body.get("files", []))):
+        raise HTTPException(400, "Connect Google first (Settings, then 'Connect Google').")
     people = [] if link_only else pipeline.parse_recipients(body.get("recipients", ""))
     if not people and not test_only and not link_only:
         raise HTTPException(400, "Add at least one email address, or choose 'Just make a link'.")
     videos = []
     for f in body.get("files", [])[:20]:
-        fid = str(f.get("drive_id", ""))
-        if not re.fullmatch(r"[A-Za-z0-9_-]{10,200}", fid):
-            raise HTTPException(400, "The upload to Google Drive did not finish. Please try again.")
         name = safe_file_name(str(f.get("name", "video.mp4")))
-        videos.append({"original": name, "title": Path(name).stem, "drive_id": fid,
+        where = {}
+        if f.get("r2_key"):
+            key = str(f["r2_key"])
+            if not key.startswith(uid + "/") or ".." in key or key not in _r2_done:
+                raise HTTPException(400, "The upload to FrameDrop storage did not finish. Please try again.")
+            where = {"r2_key": key}
+            f["size"] = _r2_done.pop(key)
+        else:
+            fid = str(f.get("drive_id", ""))
+            if not re.fullmatch(r"[A-Za-z0-9_-]{10,200}", fid):
+                raise HTTPException(400, "The upload to Google Drive did not finish. Please try again.")
+            where = {"drive_id": fid}
+        videos.append({"original": name, "title": Path(name).stem, **where,
                        "size_mb": round(float(f.get("size", 0) or 0) / 1e6, 1),
                        "duration": float(f.get("duration", 0) or 0),
                        "resolution": str(f.get("resolution", ""))[:20]})
@@ -857,12 +918,76 @@ async def create_send(request: Request):
     job = {"id": uuid.uuid4().hex, "owner": uid, "created_at": now(), "status": "queued", "kind": "direct",
            "step": "Sharing", "step_progress": 0, "videos": videos, "recipients": people,
            "settings": s, "test_only": test_only, "link_only": link_only,
-           "share": secrets.token_urlsafe(16), "sender_email": google_email(creds),
+           "share": secrets.token_urlsafe(16),
+           "sender_email": google_email(creds) if creds else load_users().get(uid, {}).get("email", ""),
            "sent": [], "failed": [], "log": []}
+    if any(v.get("r2_key") for v in videos):
+        job["expires_at"] = datetime.fromtimestamp(time.time() + plan_of(uid)["keep_days"] * 86400,
+                                                   timezone.utc).isoformat(timespec="seconds")
     log(job, f"Uploaded from the browser: {', '.join(v['title'] for v in videos)}. "
              + ("Link only." if link_only else f"{len(people)} people."))
     _queue.put(job["id"])
     return {"job_id": job["id"]}
+
+
+# ---------------------------------------------------------------- FrameDrop storage (R2)
+
+_r2_done: dict[str, int] = {}   # finished uploads waiting to be turned into a send: key -> bytes
+
+
+def _r2_key_ok(uid: str, key: str) -> str:
+    key = str(key)
+    if not key.startswith(uid + "/") or ".." in key or len(key) > 300:
+        raise HTTPException(400, "bad upload")
+    return key
+
+
+@app.post("/api/r2/start")
+async def r2_start(request: Request):
+    uid = require_login(request)
+    if not storage.configured():
+        raise HTTPException(400, "FrameDrop storage is not set up yet. Use Google Drive or Save to computer.")
+    problem = storage.ensure_ready([PUBLIC_URL, request.headers.get("origin") or PUBLIC_URL])
+    if problem:
+        raise HTTPException(502, problem)
+    body = await request.json()
+    name = safe_file_name(str(body.get("name", "video.mp4")))
+    key = f"{uid}/{uuid.uuid4().hex[:12]}/{name}"
+    return {"key": key, "upload_id": storage.start(key), "name": name,
+            "max_bytes": int(plan_of(uid)["max_link_gb"] * 1e9)}
+
+
+@app.post("/api/r2/part")
+async def r2_part(request: Request):
+    uid = require_login(request)
+    body = await request.json()
+    n = int(body.get("n", 0))
+    if not 1 <= n <= 10000:
+        raise HTTPException(400, "bad part")
+    return {"url": storage.part_url(_r2_key_ok(uid, body.get("key")), str(body.get("upload_id")), n)}
+
+
+@app.post("/api/r2/complete")
+async def r2_complete(request: Request):
+    uid = require_login(request)
+    body = await request.json()
+    key = _r2_key_ok(uid, body.get("key"))
+    size = storage.complete(key, str(body.get("upload_id")), list(body.get("parts", []))[:10000])
+    limit = plan_of(uid)["max_link_gb"]
+    if limit and size > limit * 1e9:
+        storage.delete(key)
+        raise HTTPException(400, f"Free links hold up to {limit:g} GB. Pick a smaller size, save to your computer, "
+                                 "use your Google Drive, or upgrade.")
+    _r2_done[key] = size
+    return {"key": key, "size": size}
+
+
+@app.post("/api/r2/abort")
+async def r2_abort(request: Request):
+    uid = require_login(request)
+    body = await request.json()
+    storage.abort(_r2_key_ok(uid, body.get("key")), str(body.get("upload_id")))
+    return {"ok": True}
 
 
 @app.get("/api/jobs")
@@ -934,7 +1059,8 @@ def _share_files(job: dict) -> list[dict]:
     live = bool(job.get("expires_at")) and job["expires_at"] > now()
     files = []
     for i, v in enumerate(job["videos"]):
-        has_file = live and bool(v.get("output")) and Path(v["output"]).is_file()
+        has_file = live and ((bool(v.get("output")) and Path(v["output"]).is_file())
+                             or (bool(v.get("r2_key")) and not v.get("r2_deleted")))
         if not (v.get("link") or has_file):
             continue
         fid = v.get("drive_id", "")
@@ -982,24 +1108,28 @@ def _promo(job: dict) -> dict:
     return {"url": f"/?ref={u['ref']}" if u.get("ref") else "/"}
 
 
-def _share_file(token: str, n: int) -> str:
+def _share_file(token: str, n: int) -> dict:
     job = _public_job(token)
     f = next((f for f in _share_files(job) if f["n"] == n), None)
     if not f or not f["direct"]:
-        raise HTTPException(404, "The direct download has expired. Use the Google Drive button instead.")
-    return job["videos"][n]["output"]
+        raise HTTPException(404, "This download has expired. Ask the sender for a new link.")
+    return job["videos"][n]
 
 
 @app.get("/s/{token}/download/{n}")
 def share_download(token: str, n: int):
-    p = _share_file(token, n)
-    return FileResponse(p, filename=Path(p).name, media_type="video/mp4")
+    v = _share_file(token, n)
+    if v.get("r2_key"):
+        return RedirectResponse(storage.get_url(v["r2_key"], v["title"] + ".mp4", True))
+    return FileResponse(v["output"], filename=Path(v["output"]).name, media_type="video/mp4")
 
 
 @app.get("/s/{token}/watch/{n}")
 def share_watch(token: str, n: int):
-    return FileResponse(_share_file(token, n), media_type="video/mp4",
-                        content_disposition_type="inline")
+    v = _share_file(token, n)
+    if v.get("r2_key"):
+        return RedirectResponse(storage.get_url(v["r2_key"], v["title"] + ".mp4", False))
+    return FileResponse(v["output"], media_type="video/mp4", content_disposition_type="inline")
 
 
 @app.get("/brand")

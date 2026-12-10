@@ -224,7 +224,7 @@ def too_many_tries(request: Request) -> bool:
 
 
 # what each plan gets from FrameDrop storage (compressing and editing are free and unlimited for everyone)
-PLANS = {"free": {"keep_days": 7, "max_link_gb": 10}, "plus": {"keep_days": 30, "max_link_gb": 0},
+PLANS = {"free": {"keep_days": 4, "max_link_gb": 6}, "plus": {"keep_days": 30, "max_link_gb": 0},
          "pro": {"keep_days": 365, "max_link_gb": 0}, "team": {"keep_days": 365, "max_link_gb": 0}}
 
 

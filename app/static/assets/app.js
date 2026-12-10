@@ -1067,7 +1067,15 @@ async function runExport() {
     window.onbeforeunload = null; wakeLock?.release().catch(() => {}); wakeLock = null;
   }
 }
-$("goBtn").onclick = () => runExport().catch(e => { $("formErr").textContent = e.message || String(e); });
+$("goBtn").onclick = () => {
+  $("formErr").textContent = "";
+  const lim = status?.storage?.max_link_gb;
+  if (mode() !== "save" && $("store").value === "r2" && lim && plan().size > lim * 1e9 * 1.02) {
+    $("formErr").innerHTML = `Free links go up to ${lim} GB and this export would be about ${fmtBytes(plan().size)}. Set the size to ${lim} GB or less, choose Save to computer, or <a href="/#pricing" target="_blank">upgrade to Plus</a> for links of any size.`;
+    return;
+  }
+  return runExport().catch(e => { $("formErr").textContent = e.message || String(e); });
+};
 
 // Saves the export on this computer: streams to the chosen file (Chrome/Edge), or builds it in memory and downloads it.
 class LocalSaver {

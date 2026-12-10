@@ -545,18 +545,19 @@ def render_public(path: Path, extra: dict | None = None) -> str:
 
 
 LEGAL = {"terms": ("Terms of Use", "10 December 2026"), "privacy": ("Privacy Policy", "10 December 2026"),
-         "refunds": ("Cancellations & refunds", "10 December 2026")}
+         "refunds": ("Cancellations & refunds", "10 December 2026"), "about": ("About FrameDrop", "10 December 2026")}
 
 
 @app.get("/terms", response_class=HTMLResponse)
 @app.get("/privacy", response_class=HTMLResponse)
 @app.get("/refunds", response_class=HTMLResponse)
+@app.get("/about", response_class=HTMLResponse)
 def legal_page(request: Request):
     key = request.url.path.strip("/")
     title, updated = LEGAL[key]
     body = render_public(STATIC / "legal" / f"{key}.html")
     return HTMLResponse(render_public(STATIC / "legal" / "_page.html",
-                                      {"TITLE": html.escape(title), "UPDATED": updated, "BODY": body}))
+                                      {"TITLE": html.escape(title), "UPDATED": "" if key == "about" else f"Last updated {updated}", "BODY": body}))
 
 
 def new_ref_code(users: dict) -> str:

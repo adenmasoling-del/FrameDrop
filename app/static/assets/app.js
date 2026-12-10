@@ -957,28 +957,35 @@ async function runExport() {
     })() : Promise.resolve();
     audioJob.catch(e => { if (!cancelRequested) { exportError = e; cancelRequested = true; } });
 
-    // video: every kept frame is drawn (scaled, logo, clock) and encoded
-    let off = 0, lastTs = -1;
+    // video: a steady frame rate (constant frame timing) so the result plays smoothly everywhere.
+    // Each output frame slot k sits at exactly k / fps; a source frame fills every slot it covers
+    // (repeated when going up in fps, skipped evenly when going down), gaps reuse the last picture.
     const frameDur = 1 / p.fps;
+    let off = 0, slot = 0, drewAny = false;
+    const slotT = k => k / p.fps;
+    const emit = async keyFrame => {
+      await vsrc.add(slotT(slot), frameDur, keyFrame ? {keyFrame: true} : undefined);
+      vDone = slotT(slot); slot++; frames++;
+    };
     for (const s of segList) {
-      const m = mediaById(s.mediaId), d = s.out - s.in;
+      const m = mediaById(s.mediaId), d = s.out - s.in, segEnd = off + d;
       const sink = new VideoSampleSink(m.vt);
       let first = true;
       for await (const sample of sink.samples(s.in, s.out)) {
         if (cancelRequested) { sample.close(); break; }
-        const ts = off + (sample.timestamp - s.in);
-        if (ts < -0.001 || ts >= off + d - 1e-4 || ts < lastTs + frameDur * 0.75) { sample.close(); continue; }
+        const sStart = off + (sample.timestamp - s.in);
+        const sEnd = Math.min(sStart + (sample.duration > 0 ? sample.duration : frameDur), segEnd);
+        if (slotT(slot) >= sEnd - 1e-6) { sample.close(); continue; }   // no slot needs this frame (fps going down)
         ctx.fillStyle = "#000"; ctx.fillRect(0, 0, p.W, p.H);
         const sw = sample.displayWidth, sh = sample.displayHeight, k = Math.min(p.W / sw, p.H / sh);
         const dw = sw * k, dh = sh * k;
         sample.draw(ctx, (p.W - dw) / 2, (p.H - dh) / 2, dw, dh);
         drawOverlays(ctx, p.W, p.H, bases[m.id] + sample.timestamp);
-        sample.close();
-        const outTs = Math.max(ts, lastTs + frameDur * 0.75, 0);
-        await vsrc.add(outTs, frameDur, first ? {keyFrame: true} : undefined);
-        first = false; lastTs = outTs; vDone = outTs; frames++;
+        sample.close(); drewAny = true;
+        while (slotT(slot) < sEnd - 1e-6) { await emit(first); first = false; if (cancelRequested) break; }
       }
-      off += d;
+      while (drewAny && !cancelRequested && slotT(slot) < segEnd - 1e-6) { await emit(first); first = false; }
+      off = segEnd;
       if (cancelRequested) break;
     }
     if (exportError) throw exportError;

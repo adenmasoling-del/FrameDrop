@@ -3,27 +3,56 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Log in</title>
+<title>FrameDrop · Log in</title>
 <link rel="icon" type="image/png" href="/assets/brand/favicon-64.png"><link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
 <link rel="stylesheet" href="/theme.css">
+<style>
+  .login{width:min(420px,100%)}
+  .login input{width:100%;margin-top:10px}
+  .switch{margin-top:16px;font-size:14px;color:var(--muted);text-align:center}
+  .switch a{color:var(--accent);cursor:pointer}
+  .login .hint{margin-top:6px}
+</style>
 </head>
 <body class="stage">
 <header class="top"><div class="brand"><img class="b-icon" src="/assets/brand/framedrop-icon.png" alt=""><img class="b-word" src="/assets/brand/framedrop-wordmark.png" alt="FrameDrop"></div></header>
 <div class="stage-body">
-  <form class="card login" method="post" action="/login">
+  <form class="card login" id="loginForm" method="post" action="/login">
     <h1>Welcome back</h1>
-    <p>Enter the app password to continue.</p>
-    <input type="password" name="password" placeholder="Password" autofocus required>
-    <button class="btn primary big glow" type="submit" style="margin-top:12px">Log in</button>
-    <div class="err hidden" id="err">That password is not right. Try again.</div>
+    <p>Log in to cut, compress and send your footage.</p>
+    <input type="email" name="email" placeholder="Email address" autocomplete="email" required autofocus>
+    <input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
+    <button class="btn primary big glow" type="submit" style="margin-top:14px;width:100%">Log in</button>
+    <div class="err hidden" id="err"></div>
+    <div class="switch">New to FrameDrop? <a id="toSignup">Create a free account</a></div>
+  </form>
+
+  <form class="card login hidden" id="signupForm" method="post" action="/signup">
+    <h1>Create your account</h1>
+    <p>Any email address works. Free to start.</p>
+    <input type="email" name="email" placeholder="Email address" autocomplete="email" required>
+    <input type="password" name="password" placeholder="Password (at least 8 characters)" autocomplete="new-password" minlength="8" required>
+    <div id="codeBox" class="hidden">
+      <input type="password" name="code" placeholder="Current app password">
+      <div class="hint">You're the first account, so FrameDrop asks for the old app password once. This account becomes the admin and keeps your Google link, settings and past sends.</div>
+    </div>
+    <button class="btn primary big glow" type="submit" style="margin-top:14px;width:100%">Create account</button>
+    <div class="err hidden" id="err2"></div>
+    <div class="switch">Already have an account? <a id="toLogin">Log in</a></div>
   </form>
 </div>
 <script>
-if (location.search.includes("wrong")) document.getElementById("err").classList.remove("hidden");
-fetch("/brand").then(r => r.json()).then(b => {
-  document.documentElement.style.setProperty("--accent", b.accent_color);
-  document.title = b.brand_name + " · Log in";
+const q = new URLSearchParams(location.search), $ = id => document.getElementById(id);
+const show = signup => { $("loginForm").classList.toggle("hidden", signup); $("signupForm").classList.toggle("hidden", !signup); };
+$("toSignup").onclick = () => show(true); $("toLogin").onclick = () => show(false);
+const msgs = {wrong: "That email or password is not right.", slow: "Too many tries. Wait a few minutes and try again.",
+  taken: "There's already an account with that email. Log in instead.", short: "Use a password of at least 8 characters.",
+  bademail: "That email address doesn't look right.", badcode: "That app password is not right."};
+for (const [k, m] of Object.entries(msgs)) if (q.has(k)) { const e = $(q.has("new") ? "err2" : "err"); e.textContent = m; e.classList.remove("hidden"); }
+fetch("/api/signup_info").then(r => r.json()).then(i => {
+  if (i.needs_code) { $("codeBox").classList.remove("hidden"); show(true); }
 }).catch(() => {});
+if (q.has("new")) show(true);
 </script>
 </body>
 </html>

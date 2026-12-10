@@ -1,6 +1,7 @@
 """One-step video sender: upload -> 1080p + logo + clock -> Google Drive -> email everyone."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -29,9 +30,10 @@ WORK = Path(os.environ.get("WORK_DIR", str(DATA))).resolve()
 UPLOADS, OUTPUTS, JOBS = WORK / "uploads", WORK / "outputs", DATA / "jobs"
 for d in (UPLOADS, OUTPUTS, JOBS):
     d.mkdir(parents=True, exist_ok=True)
-TOKEN = DATA / "google_token.json"
-SETTINGS = DATA / "settings.json"
-LOGO = DATA / "logo.png"
+# files from before accounts existed; they move to the first account that signs up
+OLD_TOKEN, OLD_SETTINGS, OLD_LOGO = DATA / "google_token.json", DATA / "settings.json", DATA / "logo.png"
+USERS_FILE = DATA / "users.json"
+USER_DIR = DATA / "users"
 STATIC = Path(__file__).parent / "static"
 
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
@@ -85,15 +87,30 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def load_settings() -> dict:
+def udir(uid: str) -> Path:
+    d = USER_DIR / uid
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def token_path(uid: str) -> Path:
+    return udir(uid) / "google_token.json"
+
+
+def logo_path(uid: str) -> Path:
+    return udir(uid) / "logo.png"
+
+
+def load_settings(uid: str) -> dict:
     s = dict(DEFAULTS)
-    if SETTINGS.is_file():
-        s.update(json.loads(SETTINGS.read_text()))
+    f = udir(uid) / "settings.json"
+    if f.is_file():
+        s.update(json.loads(f.read_text()))
     return s
 
 
-def save_settings(s: dict) -> None:
-    SETTINGS.write_text(json.dumps({k: s[k] for k in DEFAULTS if k in s}, indent=2))
+def save_settings(uid: str, s: dict) -> None:
+    (udir(uid) / "settings.json").write_text(json.dumps({k: s[k] for k in DEFAULTS if k in s}, indent=2))
 
 
 def clean_settings(s: dict) -> None:
@@ -128,13 +145,81 @@ def safe_name(name: str) -> str:
     return stem[:80]
 
 
-def logged_in(request: Request) -> bool:
-    return not APP_PASSWORD or request.session.get("ok") is True
+# ---------------------------------------------------------------- accounts
+
+_ulock = threading.Lock()
+EMAIL_RE = re.compile(r"[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}")
 
 
-def require_login(request: Request) -> None:
-    if not logged_in(request):
+def load_users() -> dict:
+    return json.loads(USERS_FILE.read_text()) if USERS_FILE.is_file() else {}
+
+
+def save_users(users: dict) -> None:
+    tmp = USERS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(users, indent=1))
+    tmp.replace(USERS_FILE)
+
+
+def hash_password(pw: str, salt: bytes | None = None) -> str:
+    salt = salt or secrets.token_bytes(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
+    return f"scrypt${salt.hex()}${h.hex()}"
+
+
+def check_password(pw: str, stored: str) -> bool:
+    try:
+        _, salt, _h = stored.split("$")
+        return secrets.compare_digest(hash_password(pw, bytes.fromhex(salt)), stored)
+    except ValueError:
+        return False
+
+
+def find_user(email: str):
+    email = email.strip().lower()
+    for uid, u in load_users().items():
+        if u["email"] == email:
+            return uid, u
+    return None, None
+
+
+def logged_in(request: Request) -> str | None:
+    uid = request.session.get("uid")
+    if uid and re.fullmatch(r"[a-f0-9]{32}", uid) and uid in load_users():
+        return uid
+    return None
+
+
+def require_login(request: Request) -> str:
+    uid = logged_in(request)
+    if not uid:
         raise HTTPException(401, "Please log in again.")
+    return uid
+
+
+def adopt_old_files(uid: str) -> None:
+    """The first account takes over the Google link, settings, logo and sends from before accounts."""
+    for old, new in ((OLD_TOKEN, token_path(uid)), (OLD_SETTINGS, udir(uid) / "settings.json"),
+                     (OLD_LOGO, logo_path(uid))):
+        if old.is_file() and not new.exists():
+            shutil.move(str(old), str(new))
+    with _lock:
+        for j in _jobs.values():
+            if not j.get("owner"):
+                j["owner"] = uid
+                (JOBS / f"{j['id']}.json").write_text(json.dumps(j, indent=1))
+
+
+_attempts: dict[str, list[float]] = {}
+
+
+def too_many_tries(request: Request) -> bool:
+    ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (request.client.host if request.client else "?")
+    t = time.time()
+    tries = [x for x in _attempts.get(ip, []) if x > t - 600]
+    tries.append(t)
+    _attempts[ip] = tries
+    return len(tries) > 12
 
 
 def cleanup_old_files() -> None:
@@ -178,6 +263,13 @@ def job_by_token(token: str) -> dict | None:
             if j.get("share") and secrets.compare_digest(j["share"], token):
                 return j
     return None
+
+
+def get_my_job(job_id: str, uid: str) -> dict:
+    job = get_job(job_id)
+    if not job or job.get("owner") != uid:
+        raise HTTPException(404, "Send not found")
+    return job
 
 
 def share_url(job: dict) -> str:
@@ -240,9 +332,10 @@ def send_all(job: dict, creds, people: list[dict]) -> None:
 
 def run_job(job: dict) -> None:
     s = job["settings"]
+    uid = job.get("owner", "")
     job["status"] = "working"
     log(job, "Started.")
-    creds = pipeline.load_credentials(TOKEN)
+    creds = pipeline.load_credentials(token_path(uid)) if uid else None
     if creds is None:
         raise RuntimeError("Google is not connected. Open Settings and click 'Connect Google'.")
     if job.get("kind") == "direct":
@@ -273,7 +366,7 @@ def run_job(job: dict) -> None:
         out = job_dir / f"{stem}.mp4"
         if out.exists():
             out = job_dir / f"{stem} ({i}).mp4"
-        logo = str(LOGO) if LOGO.is_file() else None
+        logo = str(logo_path(uid)) if logo_path(uid).is_file() else None
         if v.get("inputs"):
             job["step"] = f"Joining {len(v['inputs'])} clips into one 1080p video with logo and clock"
             pipeline.merge_videos(v["inputs"], str(out), logo, {**s, "clip_starts": v.get("clip_starts", [])}, prog)
@@ -346,7 +439,7 @@ def worker() -> None:
                 job["status"] = "working"
                 people = [{"name": f["name"], "email": f["email"]} for f in job["failed"]]
                 job["step"] = f"Retrying {len(people)} failed emails"
-                send_all(job, pipeline.load_credentials(TOKEN), people)
+                send_all(job, pipeline.load_credentials(token_path(job.get("owner", ""))), people)
                 job["step"] = "Finished"
                 job["status"] = "done" if not job["failed"] else "done_with_errors"
                 log(job, f"Retry done. Still failed: {len(job['failed'])}.")
@@ -383,13 +476,51 @@ def login_page():
     return HTMLResponse((STATIC / "login.html").read_text(encoding="utf-8"))
 
 
+@app.get("/api/signup_info")
+def signup_info():
+    """The very first account needs the old app password, so a stranger can't take over the app."""
+    return {"needs_code": not load_users() and bool(APP_PASSWORD)}
+
+
 @app.post("/login")
-def login(request: Request, password: str = Form(...)):
-    if APP_PASSWORD and secrets.compare_digest(password, APP_PASSWORD):
-        request.session["ok"] = True
+def login(request: Request, email: str = Form(""), password: str = Form(...)):
+    if too_many_tries(request):
+        return RedirectResponse("/login?slow=1", status_code=303)
+    uid, u = find_user(email)
+    if u and check_password(password, u["pw"]):
+        request.session.clear()
+        request.session["uid"] = uid
         return RedirectResponse("/", status_code=303)
     time.sleep(1)
     return RedirectResponse("/login?wrong=1", status_code=303)
+
+
+@app.post("/signup")
+def signup(request: Request, email: str = Form(...), password: str = Form(...), code: str = Form("")):
+    if too_many_tries(request):
+        return RedirectResponse("/login?slow=1&new=1", status_code=303)
+    email = email.strip().lower()
+    if not EMAIL_RE.fullmatch(email):
+        return RedirectResponse("/login?bademail=1&new=1", status_code=303)
+    if len(password) < 8:
+        return RedirectResponse("/login?short=1&new=1", status_code=303)
+    with _ulock:
+        users = load_users()
+        first = not users
+        if first and APP_PASSWORD and not secrets.compare_digest(code, APP_PASSWORD):
+            time.sleep(1)
+            return RedirectResponse("/login?badcode=1&new=1", status_code=303)
+        if any(u["email"] == email for u in users.values()):
+            return RedirectResponse("/login?taken=1&new=1", status_code=303)
+        uid = uuid.uuid4().hex
+        users[uid] = {"email": email, "pw": hash_password(password), "created_at": now(),
+                      "admin": first, "plan": "free"}
+        save_users(users)
+    if first:
+        adopt_old_files(uid)
+    request.session.clear()
+    request.session["uid"] = uid
+    return RedirectResponse("/", status_code=303)
 
 
 @app.get("/logout")
@@ -424,7 +555,7 @@ def _flow(state=None, code_verifier=None):
 
 @app.get("/google/connect")
 def google_connect(request: Request):
-    require_login(request)
+    uid = require_login(request)
     flow = _flow()
     url, state = flow.authorization_url(access_type="offline", prompt="consent",
                                         include_granted_scopes="true")
@@ -435,12 +566,12 @@ def google_connect(request: Request):
 
 @app.get("/google/callback")
 def google_callback(request: Request):
-    require_login(request)
+    uid = require_login(request)
     if request.query_params.get("error"):
         return RedirectResponse("/?google=cancelled")
     flow = _flow(request.session.get("oauth_state"), request.session.get("oauth_verifier"))
     flow.fetch_token(authorization_response=f"{PUBLIC_URL}/google/callback?{request.url.query}")
-    TOKEN.write_text(flow.credentials.to_json())
+    token_path(uid).write_text(flow.credentials.to_json())
     return RedirectResponse("/?google=connected")
 
 
@@ -452,23 +583,25 @@ def google_email(creds) -> str:
 
 @app.post("/google/disconnect")
 def google_disconnect(request: Request):
-    require_login(request)
-    TOKEN.unlink(missing_ok=True)
+    uid = require_login(request)
+    token_path(uid).unlink(missing_ok=True)
     return {"ok": True}
 
 # ---------------------------------------------------------------- API
 
 @app.get("/api/status")
 def status(request: Request):
-    require_login(request)
+    uid = require_login(request)
     g = {"connected": False, "email": ""}
     try:
-        creds = pipeline.load_credentials(TOKEN)
+        creds = pipeline.load_credentials(token_path(uid))
         if creds:
             g = {"connected": True, "email": google_email(creds)}
     except Exception as e:
         g = {"connected": False, "email": "", "error": f"Google connection expired: {e}"}
-    return {"google": g, "settings": load_settings(), "has_logo": LOGO.is_file(),
+    u = load_users().get(uid, {})
+    return {"google": g, "settings": load_settings(uid), "has_logo": logo_path(uid).is_file(),
+            "user": {"email": u.get("email", ""), "admin": u.get("admin", False), "plan": u.get("plan", "free")},
             "google_configured": bool(os.environ.get("GOOGLE_CLIENT_ID")),
             "email_method": EMAIL_METHOD, "date_formats": list(pipeline.DATE_FORMATS),
             "keep_days": KEEP_DAYS}
@@ -476,47 +609,47 @@ def status(request: Request):
 
 @app.post("/api/settings")
 async def update_settings(request: Request):
-    require_login(request)
+    uid = require_login(request)
     body = await request.json()
-    s = load_settings()
+    s = load_settings(uid)
     for k, default in DEFAULTS.items():
         if k in body:
             s[k] = type(default)(body[k]) if not isinstance(default, bool) else bool(body[k])
     clean_settings(s)
-    save_settings(s)
+    save_settings(uid, s)
     return {"ok": True}
 
 
 @app.post("/api/logo")
 async def upload_logo(request: Request, file: UploadFile):
-    require_login(request)
+    uid = require_login(request)
     data = await file.read()
     if not data.startswith(b"\x89PNG") and not data[:3] == b"\xff\xd8\xff":
         raise HTTPException(400, "The logo must be a PNG (best, keeps see-through background) or JPG.")
-    LOGO.write_bytes(data)
+    logo_path(uid).write_bytes(data)
     return {"ok": True}
 
 
 @app.delete("/api/logo")
 def delete_logo(request: Request):
-    require_login(request)
-    LOGO.unlink(missing_ok=True)
+    uid = require_login(request)
+    logo_path(uid).unlink(missing_ok=True)
     return {"ok": True}
 
 
 @app.get("/api/logo")
 def get_logo(request: Request):
-    require_login(request)
-    if not LOGO.is_file():
+    uid = require_login(request)
+    if not logo_path(uid).is_file():
         raise HTTPException(404)
-    return FileResponse(LOGO)
+    return FileResponse(logo_path(uid))
 
 
 @app.post("/api/upload_chunk")
 async def upload_chunk(request: Request, upload_id: str = Form(...), index: int = Form(...),
                        chunk: UploadFile = Form(...)):
     """Videos arrive in small pieces so big files survive slow connections and host limits."""
-    require_login(request)
+    uid = require_login(request)
     if not re.fullmatch(r"[a-f0-9]{32}", upload_id):
         raise HTTPException(400, "bad upload id")
     part = UPLOADS / f"{upload_id}.part"
@@ -535,15 +668,15 @@ async def upload_chunk(request: Request, upload_id: str = Form(...), index: int 
 
 @app.post("/api/uploads/new")
 def new_upload(request: Request):
-    require_login(request)
+    uid = require_login(request)
     return {"upload_id": uuid.uuid4().hex}
 
 
 @app.post("/api/jobs")
 async def create_job(request: Request):
-    require_login(request)
+    uid = require_login(request)
     body = await request.json()
-    creds = pipeline.load_credentials(TOKEN)
+    creds = pipeline.load_credentials(token_path(uid))
     if creds is None:
         raise HTTPException(400, "Connect Google first (Settings, then 'Connect Google').")
     people = pipeline.parse_recipients(body.get("recipients", ""))
@@ -555,19 +688,19 @@ async def create_job(request: Request):
         people = []
     videos = []
     for v in body.get("videos", []):
-        uid = v.get("upload_id", "")
-        part = UPLOADS / f"{uid}.part"
-        if not re.fullmatch(r"[a-f0-9]{32}", uid) or not part.is_file():
+        upid = v.get("upload_id", "")
+        part = UPLOADS / f"{upid}.part"
+        if not re.fullmatch(r"[a-f0-9]{32}", upid) or not part.is_file():
             raise HTTPException(400, f"The upload of {v.get('name')} did not finish. Please try again.")
-        final = UPLOADS / f"{uid}{Path(v.get('name', 'video.mp4')).suffix[:8] or '.mp4'}"
+        final = UPLOADS / f"{upid}{Path(v.get('name', 'video.mp4')).suffix[:8] or '.mp4'}"
         part.rename(final)
-        (UPLOADS / f"{uid}.next").unlink(missing_ok=True)
+        (UPLOADS / f"{upid}.next").unlink(missing_ok=True)
         videos.append({"original": v.get("name", "video"), "path": str(final),
                        "clip_start": str(v.get("clip_start", ""))[:12]})
     if not videos:
         raise HTTPException(400, "Add at least one video.")
 
-    s = load_settings()
+    s = load_settings(uid)
     for k, default in DEFAULTS.items():  # this send's choices override saved defaults
         if k in body:
             s[k] = type(default)(body[k]) if not isinstance(default, bool) else bool(body[k])
@@ -592,9 +725,9 @@ async def create_job(request: Request):
             v["original"].split(" + ")[0], part=i if len(videos) > 1 else 0)
         v["title"] = v["file_name"]
     if body.get("remember"):
-        save_settings(s)
+        save_settings(uid, s)
 
-    job = {"id": uuid.uuid4().hex, "created_at": now(), "status": "queued",
+    job = {"id": uuid.uuid4().hex, "owner": uid, "created_at": now(), "status": "queued",
            "step": "Waiting for the previous job to finish", "step_progress": 0,
            "videos": videos, "recipients": people, "settings": s, "test_only": test_only,
            "link_only": link_only, "merge": merge, "share": secrets.token_urlsafe(16),
@@ -608,13 +741,13 @@ async def create_job(request: Request):
 @app.post("/api/drive/start")
 async def drive_start(request: Request):
     """Start a Google Drive upload that the browser fills directly while it compresses."""
-    require_login(request)
+    uid = require_login(request)
     body = await request.json()
-    creds = pipeline.load_credentials(TOKEN)
+    creds = pipeline.load_credentials(token_path(uid))
     if creds is None:
         raise HTTPException(400, "Connect Google first (Settings, then 'Connect Google').")
     name = safe_file_name(str(body.get("name", "video.mp4")))
-    s = load_settings()
+    s = load_settings(uid)
     folder_id = os.environ.get("DRIVE_FOLDER_ID") or None
     if not folder_id and s.get("drive_folder"):
         folder_id = pipeline.get_or_create_folder(creds, s["drive_folder"])
@@ -634,9 +767,9 @@ def safe_file_name(name: str) -> str:
 @app.post("/api/sends")
 async def create_send(request: Request):
     """Record a send whose video(s) the browser already compressed and uploaded to Drive."""
-    require_login(request)
+    uid = require_login(request)
     body = await request.json()
-    creds = pipeline.load_credentials(TOKEN)
+    creds = pipeline.load_credentials(token_path(uid))
     if creds is None:
         raise HTTPException(400, "Connect Google first (Settings, then 'Connect Google').")
     link_only = bool(body.get("link_only"))
@@ -656,7 +789,7 @@ async def create_send(request: Request):
                        "resolution": str(f.get("resolution", ""))[:20]})
     if not videos:
         raise HTTPException(400, "No video was uploaded.")
-    s = load_settings()
+    s = load_settings(uid)
     for k, default in DEFAULTS.items():
         if k in body:
             try:
@@ -665,8 +798,8 @@ async def create_send(request: Request):
                 pass
     clean_settings(s)
     if body.get("remember"):
-        save_settings(s)
-    job = {"id": uuid.uuid4().hex, "created_at": now(), "status": "queued", "kind": "direct",
+        save_settings(uid, s)
+    job = {"id": uuid.uuid4().hex, "owner": uid, "created_at": now(), "status": "queued", "kind": "direct",
            "step": "Sharing", "step_progress": 0, "videos": videos, "recipients": people,
            "settings": s, "test_only": test_only, "link_only": link_only,
            "share": secrets.token_urlsafe(16), "sender_email": google_email(creds),
@@ -679,9 +812,9 @@ async def create_send(request: Request):
 
 @app.get("/api/jobs")
 def list_jobs(request: Request):
-    require_login(request)
+    uid = require_login(request)
     with _lock:
-        jobs = sorted(_jobs.values(), key=lambda j: j["created_at"], reverse=True)[:20]
+        jobs = sorted((j for j in _jobs.values() if j.get("owner") == uid), key=lambda j: j["created_at"], reverse=True)[:20]
     return [{"id": j["id"], "created_at": j["created_at"], "status": j["status"],
              "videos": [v["title"] for v in j["videos"]], "link_only": j.get("link_only", False),
              "share_url": share_url(j) if j["status"] in ("done", "done_with_errors") else "",
@@ -690,10 +823,8 @@ def list_jobs(request: Request):
 
 @app.get("/api/jobs/{job_id}")
 def job_status(request: Request, job_id: str):
-    require_login(request)
-    job = get_job(job_id)
-    if not job:
-        raise HTTPException(404, "Job not found")
+    uid = require_login(request)
+    job = get_my_job(job_id, uid)
     out = {k: job[k] for k in ("id", "status", "step", "step_progress", "sent", "failed",
                                "log", "created_at", "test_only", "link_only", "merge",
                                "expires_at") if k in job}
@@ -710,9 +841,9 @@ def job_status(request: Request, job_id: str):
 
 @app.post("/api/jobs/{job_id}/retry")
 def retry_failed(request: Request, job_id: str):
-    require_login(request)
-    job = get_job(job_id)
-    if not job or not job["failed"] or job["status"] in ("queued", "working"):
+    uid = require_login(request)
+    job = get_my_job(job_id, uid)
+    if not job["failed"] or job["status"] in ("queued", "working"):
         raise HTTPException(400, "Nothing to retry.")
     job["retry_only"] = True
     job["status"] = "queued"
@@ -723,9 +854,9 @@ def retry_failed(request: Request, job_id: str):
 
 @app.get("/api/jobs/{job_id}/video/{n}")
 def download(request: Request, job_id: str, n: int):
-    require_login(request)
-    job = get_job(job_id)
-    if not job or not (0 <= n < len(job["videos"])):
+    uid = require_login(request)
+    job = get_my_job(job_id, uid)
+    if not (0 <= n < len(job["videos"])):
         raise HTTPException(404)
     p = job["videos"][n].get("output")
     if not p or not Path(p).is_file():
@@ -736,10 +867,8 @@ def download(request: Request, job_id: str, n: int):
 @app.post("/api/jobs/{job_id}/unshare")
 def unshare(request: Request, job_id: str):
     """Turn off a download page (the Google Drive link keeps working)."""
-    require_login(request)
-    job = get_job(job_id)
-    if not job:
-        raise HTTPException(404)
+    uid = require_login(request)
+    job = get_my_job(job_id, uid)
     job["share"] = ""
     log(job, "Download page turned off.")
     return {"ok": True}
@@ -769,9 +898,9 @@ def _public_job(token: str) -> dict:
     return job
 
 
-def _public_brand() -> dict:
-    s = load_settings()
-    return {k: s[k] for k in ("brand_name", "brand_tagline", "accent_color")} | {"has_logo": LOGO.is_file()}
+def _public_brand(job: dict | None = None) -> dict:
+    s = job["settings"] if job else DEFAULTS
+    return {k: s.get(k, DEFAULTS[k]) for k in ("brand_name", "brand_tagline", "accent_color")}
 
 
 @app.get("/s/{token}", response_class=HTMLResponse)
@@ -785,7 +914,7 @@ def share_page(token: str):
 def share_info(token: str):
     job = _public_job(token)
     files = _share_files(job)
-    return {"brand": _public_brand(), "files": files, "created_at": job["created_at"],
+    return {"brand": _public_brand(job), "files": files, "created_at": job["created_at"],
             "expires_at": job.get("expires_at", ""), "sender": job["settings"].get("sender_name", ""),
             "total_mb": round(sum(f["size_mb"] or 0 for f in files), 1)}
 
@@ -815,19 +944,10 @@ def brand():
     return _public_brand()
 
 
-@app.get("/brand/logo")
-def brand_logo():
-    if not LOGO.is_file():
-        raise HTTPException(404)
-    return FileResponse(LOGO)
-
-
 @app.get("/api/jobs/{job_id}/report.csv")
 def report(request: Request, job_id: str):
-    require_login(request)
-    job = get_job(job_id)
-    if not job:
-        raise HTTPException(404)
+    uid = require_login(request)
+    job = get_my_job(job_id, uid)
     lines = ["name,email,result,reason"]
     q = lambda t: '"' + str(t).replace('"', '""') + '"'
     lines += [",".join(map(q, [p["name"], p["email"], "sent", ""])) for p in job["sent"]]

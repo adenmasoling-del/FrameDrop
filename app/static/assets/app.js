@@ -145,6 +145,7 @@ async function loadStatus() {
   const g = status.google;
   $("gpill").textContent = g.connected ? "Google: " + (g.email || "connected") : "Google: not connected";
   $("gpill").className = "pill" + (g.connected ? " ok" : "");
+  $("uEmail").textContent = status.user?.email || "";
   $("gBox").innerHTML = g.connected
     ? `Connected as <b>${esc(g.email)}</b>. <button class="link-btn" id="gDisc">Disconnect</button>`
     : `<a class="btn primary" href="/google/connect">Connect Google</a><div class="hint" style="margin-top:6px">Sign in with the Google account that should store the videos and send the emails.</div>`;

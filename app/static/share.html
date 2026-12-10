@@ -8,6 +8,12 @@
 <title>Your video is ready</title>
 <link rel="icon" type="image/png" href="/assets/brand/favicon-64.png"><link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
 <link rel="stylesheet" href="/theme.css">
+<style>
+  .promo{display:block;width:min(560px,calc(100% - 32px));margin:0 auto 8px;text-align:center;padding:12px 16px;border-radius:12px;
+    background:rgba(26,163,255,.08);border:1px solid rgba(26,163,255,.28);color:var(--text);text-decoration:none;font-size:14px}
+  .promo:hover{background:rgba(26,163,255,.14)}.promo span{color:var(--accent);font-weight:700}
+  footer a{color:var(--muted)}
+</style>
 </head>
 <body class="stage">
 <header class="top"><div class="brand"><img class="b-icon" src="/assets/brand/framedrop-icon.png" alt=""><img class="b-word" src="/assets/brand/framedrop-wordmark.png" alt="FrameDrop"></div></header>
@@ -28,7 +34,7 @@ let files = [], cur = 0;
 
 function brand(b) {
   document.documentElement.style.setProperty("--accent", b.accent_color);
-  $("foot").textContent = (b.brand_tagline ? b.brand_tagline + " · " : "") + "Sent with " + b.brand_name;
+  $("foot").innerHTML = esc((b.brand_tagline ? b.brand_tagline + " · " : "") + "Sent with " + b.brand_name) + ' · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>';
 }
 function player(f) {
   if (f.direct) return `<video controls preload="metadata" src="${base}/watch/${f.n}"></video>`;
@@ -73,6 +79,11 @@ async function load() {
   }
   const d = await r.json();
   brand(d.brand); files = d.files;
+  if (d.promo && d.promo.url && /^\/(\?ref=[a-z0-9]+)?$/.test(d.promo.url)) {
+    const p = document.createElement("a"); p.className = "promo"; p.href = d.promo.url;
+    p.innerHTML = `<b>Got big videos too?</b> Shrink and send them free with FrameDrop <span>→</span>`;
+    $("foot").before(p);
+  }
   if (!files.length) { $("card").innerHTML = `<div class="gone"><h1>Nothing to show yet</h1><p class="hint">The video is still being prepared. Try again in a minute.</p></div>`; return; }
   document.title = (files.length === 1 ? files[0].name : files.length + " videos") + " · " + d.brand.brand_name;
   render(d);

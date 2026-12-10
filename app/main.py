@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
 import queue
@@ -467,8 +468,53 @@ def _start() -> None:
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
     if not logged_in(request):
-        return RedirectResponse("/login")
+        return HTMLResponse(render_public(STATIC / "landing.html"))
     return HTMLResponse((STATIC / "index.html").read_text(encoding="utf-8"))
+
+
+def business() -> dict:
+    """Business details shown on public pages (required by ECTA section 43). Set them in Railway variables."""
+    reg = os.environ.get("BUSINESS_REG", "").strip()
+    vat = os.environ.get("VAT_NUMBER", "").strip()
+    return {
+        "BUSINESS_NAME": os.environ.get("BUSINESS_NAME", "FrameDrop").strip(),
+        "BUSINESS_EMAIL": os.environ.get("BUSINESS_EMAIL", "contact email coming soon").strip(),
+        "BUSINESS_ADDRESS": os.environ.get("BUSINESS_ADDRESS", "South Africa").strip(),
+        "BUSINESS_REG": (f" · Reg. {reg}" if reg else "") + (f" · VAT {vat}" if vat else ""),
+        "VAT_NOTE": "Prices include VAT." if vat else "No VAT is charged.",
+        "PUBLIC_URL": PUBLIC_URL,
+    }
+
+
+def render_public(path: Path, extra: dict | None = None) -> str:
+    text = path.read_text(encoding="utf-8")
+    vals = {k: html.escape(v) for k, v in business().items()} | (extra or {})
+    for k, v in vals.items():
+        text = text.replace("{{" + k + "}}", v)
+    return text
+
+
+LEGAL = {"terms": ("Terms of Use", "10 December 2026"), "privacy": ("Privacy Policy", "10 December 2026"),
+         "refunds": ("Cancellations & refunds", "10 December 2026")}
+
+
+@app.get("/terms", response_class=HTMLResponse)
+@app.get("/privacy", response_class=HTMLResponse)
+@app.get("/refunds", response_class=HTMLResponse)
+def legal_page(request: Request):
+    key = request.url.path.strip("/")
+    title, updated = LEGAL[key]
+    body = render_public(STATIC / "legal" / f"{key}.html")
+    return HTMLResponse(render_public(STATIC / "legal" / "_page.html",
+                                      {"TITLE": html.escape(title), "UPDATED": updated, "BODY": body}))
+
+
+def new_ref_code(users: dict) -> str:
+    taken = {u.get("ref") for u in users.values()}
+    while True:
+        code = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(7))
+        if code not in taken:
+            return code
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -496,7 +542,8 @@ def login(request: Request, email: str = Form(""), password: str = Form(...)):
 
 
 @app.post("/signup")
-def signup(request: Request, email: str = Form(...), password: str = Form(...), code: str = Form("")):
+def signup(request: Request, email: str = Form(...), password: str = Form(...), code: str = Form(""),
+           ref: str = Form("")):
     if too_many_tries(request):
         return RedirectResponse("/login?slow=1&new=1", status_code=303)
     email = email.strip().lower()
@@ -514,7 +561,8 @@ def signup(request: Request, email: str = Form(...), password: str = Form(...), 
             return RedirectResponse("/login?taken=1&new=1", status_code=303)
         uid = uuid.uuid4().hex
         users[uid] = {"email": email, "pw": hash_password(password), "created_at": now(),
-                      "admin": first, "plan": "free"}
+                      "admin": first, "plan": "free", "ref": new_ref_code(users),
+                      "referred_by": next((k for k, x in users.items() if ref and x.get("ref") == ref), "")}
         save_users(users)
     if first:
         adopt_old_files(uid)
@@ -599,9 +647,16 @@ def status(request: Request):
             g = {"connected": True, "email": google_email(creds)}
     except Exception as e:
         g = {"connected": False, "email": "", "error": f"Google connection expired: {e}"}
-    u = load_users().get(uid, {})
+    with _ulock:
+        users = load_users()
+        u = users.get(uid, {})
+        if u and not u.get("ref"):
+            u["ref"] = new_ref_code(users)
+            save_users(users)
     return {"google": g, "settings": load_settings(uid), "has_logo": logo_path(uid).is_file(),
-            "user": {"email": u.get("email", ""), "admin": u.get("admin", False), "plan": u.get("plan", "free")},
+            "user": {"email": u.get("email", ""), "admin": u.get("admin", False), "plan": u.get("plan", "free"),
+                     "invite_link": f"{PUBLIC_URL}/?ref={u.get('ref', '')}" if u.get("ref") else "",
+                     "invited": sum(1 for x in load_users().values() if x.get("referred_by") == uid)},
             "google_configured": bool(os.environ.get("GOOGLE_CLIENT_ID")),
             "email_method": EMAIL_METHOD, "date_formats": list(pipeline.DATE_FORMATS),
             "keep_days": KEEP_DAYS}
@@ -916,7 +971,15 @@ def share_info(token: str):
     files = _share_files(job)
     return {"brand": _public_brand(job), "files": files, "created_at": job["created_at"],
             "expires_at": job.get("expires_at", ""), "sender": job["settings"].get("sender_name", ""),
-            "total_mb": round(sum(f["size_mb"] or 0 for f in files), 1)}
+            "total_mb": round(sum(f["size_mb"] or 0 for f in files), 1), "promo": _promo(job)}
+
+
+def _promo(job: dict) -> dict:
+    """Free-plan share pages invite the people who receive them to try FrameDrop (and credit the sender)."""
+    u = load_users().get(job.get("owner", ""), {})
+    if u.get("plan", "free") != "free":
+        return {}
+    return {"url": f"/?ref={u['ref']}" if u.get("ref") else "/"}
 
 
 def _share_file(token: str, n: int) -> str:

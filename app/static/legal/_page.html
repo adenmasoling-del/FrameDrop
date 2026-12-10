@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}} · FrameDrop</title>
+<link rel="icon" type="image/png" href="/assets/brand/favicon-64.png">
+<link rel="stylesheet" href="/theme.css">
+<style>
+  .doc{max-width:780px;margin:0 auto;padding:10px 22px 60px}
+  .doc h1{color:var(--white);font-size:32px;letter-spacing:-.02em;margin:24px 0 4px}
+  .doc h2{color:var(--white);font-size:19px;margin:30px 0 8px}
+  .doc p,.doc li{color:#c6cfdb;font-size:15px;line-height:1.65}
+  .doc .upd{color:var(--dim);font-size:13px;margin-bottom:24px}
+  .doc .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .nav{max-width:780px;margin:0 auto;display:flex;align-items:center;height:64px;padding:0 22px;gap:14px}
+  .nav .sp{flex:1}.brand{display:flex;gap:8px;align-items:center}.brand .b-icon{height:30px;width:30px;border-radius:7px}.brand .b-word{height:21px}
+  .nav a.l{color:var(--muted);text-decoration:none}
+  footer{max-width:780px;margin:0 auto;padding:20px 22px 40px;border-top:1px solid var(--line);color:var(--dim);font-size:13px}
+  footer a{color:var(--muted);margin-right:14px;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="nav"><a class="brand" href="/"><img class="b-icon" src="/assets/brand/framedrop-icon.png" alt=""><img class="b-word" src="/assets/brand/framedrop-wordmark.png" alt="FrameDrop"></a><span class="sp"></span><a class="l" href="/#pricing">Pricing</a><a class="l" href="/login">Log in</a></div>
+<main class="doc">
+<h1>{{TITLE}}</h1>
+<div class="upd">Last updated {{UPDATED}}</div>
+{{BODY}}
+</main>
+<footer>{{BUSINESS_NAME}} · {{BUSINESS_ADDRESS}} · {{BUSINESS_EMAIL}}{{BUSINESS_REG}}<br><br><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refunds">Cancellations & refunds</a></footer>
+</body>
+</html>

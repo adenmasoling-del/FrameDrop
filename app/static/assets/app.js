@@ -146,6 +146,10 @@ async function loadStatus() {
   $("gpill").textContent = g.connected ? "Google: " + (g.email || "connected") : "Google: not connected";
   $("gpill").className = "pill" + (g.connected ? " ok" : "");
   $("uEmail").textContent = status.user?.email || "";
+  const u = status.user || {};
+  $("acctLine").textContent = `${u.email || ""} · ${(u.plan || "free").replace(/^./, c => c.toUpperCase())} plan${u.admin ? " · admin" : ""}`;
+  $("inviteLink").value = u.invite_link || "";
+  $("inviteCount").textContent = u.invited ? `${u.invited} ${u.invited === 1 ? "person has" : "people have"} joined with your link.` : "Nobody has joined with your link yet.";
   $("gBox").innerHTML = g.connected
     ? `Connected as <b>${esc(g.email)}</b>. <button class="link-btn" id="gDisc">Disconnect</button>`
     : `<a class="btn primary" href="/google/connect">Connect Google</a><div class="hint" style="margin-top:6px">Sign in with the Google account that should store the videos and send the emails.</div>`;
@@ -677,6 +681,7 @@ $("csvInput").onchange = async e => {
 };
 
 // ------------------------------------------------------------------ settings page
+$("copyInvite").onclick = () => { navigator.clipboard.writeText($("inviteLink").value).then(() => toast("Invite link copied.")); };
 $("logoBtn").onclick = () => $("logoInput").click();
 $("logoInput").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;

@@ -32,6 +32,7 @@
     <p>Any email address works. Free to start.</p>
     <input type="email" name="email" placeholder="Email address" autocomplete="email" required>
     <input type="password" name="password" placeholder="Password (at least 8 characters)" autocomplete="new-password" minlength="8" required>
+    <input type="hidden" name="ref" id="refIn">
     <div id="codeBox" class="hidden">
       <input type="password" name="code" placeholder="Current app password">
       <div class="hint">You're the first account, so FrameDrop asks for the old app password once. This account becomes the admin and keeps your Google link, settings and past sends.</div>
@@ -53,6 +54,7 @@ fetch("/api/signup_info").then(r => r.json()).then(i => {
   if (i.needs_code) { $("codeBox").classList.remove("hidden"); show(true); }
 }).catch(() => {});
 if (q.has("new")) show(true);
+try { $("refIn").value = localStorage.getItem("fd_ref") || ""; } catch {}
 </script>
 </body>
 </html>

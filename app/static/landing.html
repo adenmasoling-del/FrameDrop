@@ -76,11 +76,16 @@
   .opt{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
   .opt h4{margin:0 0 12px;color:var(--white);font-size:15px}
   .opt .chip.on{background:rgba(26,163,255,.16);border-color:var(--accent);color:var(--white)}
+  .uses{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  .use{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;transition:.15s}
+  .use:hover{border-color:rgba(26,163,255,.5);transform:translateY(-2px)}
+  .use .ui{font-size:22px;margin-bottom:8px}.use h3{margin:0 0 6px;color:var(--white);font-size:15.5px}.use p{margin:0;color:var(--muted);font-size:13.5px}
+  @media (max-width:1000px){.uses{grid-template-columns:1fr 1fr}}@media (max-width:560px){.uses{grid-template-columns:1fr}}
   .about{display:grid;grid-template-columns:1.2fr .8fr;gap:40px;align-items:center}
   .about p{color:#c6cfdb;font-size:16px;line-height:1.65;margin:0 0 14px}
   .about-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:8px 22px}
   .ab-row{display:flex;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid var(--line)}
-  .ab-row:last-child{border-bottom:0}.ab-row span{color:var(--muted)}.ab-row b{color:var(--white);text-align:right}.ab-row b.hl{color:var(--accent-2)}
+  .ab-row:last-child{border-bottom:0}.ab-row span{color:var(--muted);white-space:nowrap}.ab-row b{color:var(--white);text-align:right}.ab-row b.hl{color:var(--accent-2)}
   @media (max-width:900px){.about{grid-template-columns:1fr}}
   @media (max-width:900px){.opts{grid-template-columns:1fr}.tag{display:none}}
   @media (max-width:900px){.hero{grid-template-columns:1fr}.grid3{grid-template-columns:1fr}.plans{grid-template-columns:1fr 1fr}.nav a.l.hide-m{display:none}}
@@ -94,6 +99,7 @@
     <span class="sp"></span>
     <a class="l hide-m" href="#how">How it works</a>
     <a class="l hide-m" href="#editor">Editor</a>
+    <a class="l hide-m" href="#who">Who it's for</a>
     <a class="l hide-m" href="#pricing">Pricing</a>
     <a class="l hide-m" href="/about">About</a>
     <a class="l" href="/login">Log in</a>
@@ -142,7 +148,7 @@
     <div class="tag t1">✂ Split at the playhead</div>
     <div class="tag t2">⇔ Drag edges to trim</div>
     <div class="tag t3">◎ Pick a size, see the quality</div>
-    <div class="tag t4">⏱ Match clock & logo</div>
+    <div class="tag t4">⏱ Clock & logo on the video</div>
   </div>
   <div class="keys"><span><kbd>S</kbd> split</span><span><kbd>Del</kbd> delete</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</span><span><kbd>Space</kbd> play</span><span><kbd>[</kbd> <kbd>]</kbd> nudge</span><span>drag to reorder</span></div>
 </div></section>
@@ -173,23 +179,37 @@
   </div>
 </div></section>
 
-<section><div class="wrap">
-  <h2 class="t">Made for anyone with big videos</h2>
-  <p class="s">Started by a football analyst who had to send 150 GB matches. Useful for everyone who records more than they can send.</p>
-  <div class="who"><span>⚽ Sports analysts & coaches</span><span>🚁 Drone pilots</span><span>🎓 Schools & academies</span><span>💍 Wedding & event filmers</span><span>⛪ Churches & live streams</span><span>📹 Content creators</span><span>🎬 Film students</span><span>🏢 Businesses & trainers</span></div>
+<section id="who"><div class="wrap">
+  <h2 class="t">One tool for everyone who records more than they can send</h2>
+  <p class="s">It started in football. It works for anyone with a video that's too big, too long or too slow to share.</p>
+  <div class="uses">
+    <div class="use"><div class="ui">⚽</div><h3>Performance analysts & coaches</h3><p>Full matches to the staff the same night, with your clock and club logo on it.</p></div>
+    <div class="use"><div class="ui">🔭</div><h3>Scouts & agents</h3><p>Cut a player's best moments from hours of footage and send a link clubs can watch straight away.</p></div>
+    <div class="use"><div class="ui">📱</div><h3>Social media teams</h3><p>Trim the moment, shrink it for Instagram, TikTok, X or WhatsApp, and post it while it's still news.</p></div>
+    <div class="use"><div class="ui">🎓</div><h3>Schools, academies & clubs</h3><p>Share every game with players, parents and staff without paying for huge storage.</p></div>
+    <div class="use"><div class="ui">🚁</div><h3>Drone pilots & photographers</h3><p>Send 4K and 5K flights to clients as a link they can preview first.</p></div>
+    <div class="use"><div class="ui">💍</div><h3>Wedding & event filmers</h3><p>Deliver the film as a beautiful link the couple can watch before they download.</p></div>
+    <div class="use"><div class="ui">📹</div><h3>Creators & YouTubers</h3><p>Shrink raw footage to send to your editor, or back it up without filling your drive.</p></div>
+    <div class="use"><div class="ui">⛪</div><h3>Churches & live streams</h3><p>Weekly services small enough for every member to watch on their phone.</p></div>
+    <div class="use"><div class="ui">🏢</div><h3>Businesses & trainers</h3><p>Training videos, webinars, demos and site recordings, sent in minutes.</p></div>
+    <div class="use"><div class="ui">🏠</div><h3>Property & construction</h3><p>Walkthroughs and site progress videos your clients can open anywhere.</p></div>
+    <div class="use"><div class="ui">📚</div><h3>Students & teachers</h3><p>Lectures, assignments and film projects that fit under any upload limit.</p></div>
+    <div class="use"><div class="ui">🎥</div><h3>Anyone with a big video</h3><p>If it's too big to send, FrameDrop makes it small enough. That simple.</p></div>
+  </div>
 </div></section>
 
 <section id="about"><div class="wrap">
   <div class="about">
     <div>
       <span class="eyebrow">About FrameDrop</span>
-      <h2 class="t" style="margin-top:14px">Built by a football performance analyst</h2>
-      <p>After every game, coaches want the footage as soon as possible. I used to compress the match in one app, then upload it with another, then add the logo and clock somewhere else. It took hours.</p>
-      <p>FrameDrop puts it all in one place: a timeline to cut the game, your logo and match clock on the video, compression to the size you choose, and a link that's ready the moment it's done. It does the work for you, so the coach gets the game tonight, not tomorrow.</p>
-      <p>It started in football, but it works for anyone with videos that are too big to send.</p>
+      <h2 class="t" style="margin-top:14px">Built by a football performance analyst, for everyone</h2>
+      <p>I'm a football performance analyst. After every game, coaches want the footage as soon as possible. I used to compress the match in one app, upload it with another, and add the logo and clock somewhere else. It took hours.</p>
+      <p>Working next to scouts and social media teams, I saw them fight the same battle: scouts cutting a player's clips from full games to send to clubs, social media staff racing to get the moment online before it's old news. Different jobs, same problem: videos that are too big and tools that are too slow.</p>
+      <p>FrameDrop is the answer for all of us. A timeline to cut, your logo and clock on the video, compression to the size you choose, and a link that's ready the moment it's done. It does the work for you, whoever you are and whatever you film.</p>
       <a class="btn" href="/about" style="margin-top:6px">Read the full story</a>
     </div>
     <div class="about-card">
+      <div class="ab-row"><span>Made for</span><b>Analysts, scouts, social media teams and you</b></div>
       <div class="ab-row"><span>Before</span><b>3 apps, hours of waiting</b></div>
       <div class="ab-row"><span>With FrameDrop</span><b class="hl">1 app, link ready when it's done</b></div>
       <div class="ab-row"><span>Timeline, logo, clock</span><b>Built in</b></div>

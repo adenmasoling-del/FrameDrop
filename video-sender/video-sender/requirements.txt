@@ -1,0 +1,8 @@
+fastapi==0.115.*
+uvicorn[standard]==0.32.*
+python-multipart==0.0.*
+itsdangerous==2.*
+google-api-python-client==2.*
+google-auth==2.*
+google-auth-oauthlib==1.*
+requests==2.*

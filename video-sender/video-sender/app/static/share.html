@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Your video is ready</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%232f6bff%22/%3E%3Cpath d=%22M12 9l11 7-11 7z%22 fill=%22white%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body class="stage">
+<header class="top"><div class="brand"><img id="logo" class="hidden" alt=""><span id="bname"></span></div></header>
+<div class="stage-body">
+  <div class="panel" id="card"><div class="hint">Loading…</div></div>
+</div>
+<footer id="foot"></footer>
+<div id="toast" class="toast"></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const base = location.pathname.replace(/\/+$/, "");
+const ICON = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>`;
+const fmtSize = mb => mb == null ? "" : mb >= 1000 ? (mb / 1000).toFixed(2) + " GB" : mb.toFixed(1) + " MB";
+const fmtDate = iso => new Date(iso).toLocaleDateString(undefined, {day: "numeric", month: "long", year: "numeric"});
+
+function brand(b) {
+  document.documentElement.style.setProperty("--accent", b.accent_color);
+  $("bname").textContent = b.brand_name;
+  $("foot").textContent = "Sent with " + b.brand_name;
+  if (b.has_logo) { $("logo").src = "/brand/logo"; $("logo").classList.remove("hidden"); }
+}
+
+async function load() {
+  fetch("/brand").then(r => r.json()).then(brand).catch(() => {});
+  const r = await fetch(base + "/info");
+  if (!r.ok) {
+    $("card").innerHTML = `<div class="gone"><h1>This link isn't available</h1>
+      <p class="hint">It may have been turned off or typed incorrectly. Ask the sender for a new link.</p></div>`;
+    return;
+  }
+  const d = await r.json();
+  brand(d.brand);
+  const f = d.files, one = f.length === 1, anyDirect = f.some(x => x.direct);
+  document.title = (one ? f[0].name : f.length + " videos") + " · " + d.brand.brand_name;
+  const left = d.expires_at ? Math.ceil((new Date(d.expires_at) - Date.now()) / 86400000) : 0;
+  let html = `<div class="dl-head"><div class="dl-icon">${ICON}</div><div>
+      <h1>${one ? esc(f[0].name) : `${f.length} videos for you`}</h1>
+      <p>${d.sender ? "From " + esc(d.sender) + " · " : ""}Sent ${fmtDate(d.created_at)}</p></div></div>
+    <div class="dl-meta">
+      <span class="chip">${f.length} file${one ? "" : "s"} · ${fmtSize(d.total_mb)}</span>
+      ${anyDirect ? `<span class="chip ${left <= 1 ? "warn" : ""}">Download expires ${fmtDate(d.expires_at)}</span>`
+                  : `<span class="chip">Available on Google Drive</span>`}
+    </div>`;
+  if (one && f[0].direct) html += `<video class="dl-video" controls preload="metadata" src="${base}/watch/${f[0].n}"></video>`;
+  if (one) {
+    html += `<div class="dl-main">
+      ${f[0].direct ? `<a class="btn primary big" href="${base}/download/${f[0].n}">Download</a>` : ""}
+      ${f[0].drive ? `<a class="btn ${f[0].direct ? "" : "primary"} big" href="${esc(f[0].drive)}" target="_blank" rel="noopener">${f[0].direct ? "Google Drive" : "Open in Google Drive"}</a>` : ""}
+    </div>`;
+  } else {
+    html += `<ul class="files dl-files">${f.map(x => `<li>
+      <span class="fname">${esc(x.name)}<small>${fmtSize(x.size_mb)}</small></span>
+      <span class="dl-actions">
+        ${x.direct ? `<a class="btn" href="${base}/watch/${x.n}" target="_blank">Watch</a><a class="btn primary" href="${base}/download/${x.n}">Download</a>` : ""}
+        ${x.drive ? `<a class="btn ${x.direct ? "" : "primary"}" href="${esc(x.drive)}" target="_blank" rel="noopener">Drive</a>` : ""}
+      </span></li>`).join("")}</ul>`;
+  }
+  html += `<p class="hint" style="margin-top:16px">${anyDirect
+      ? "The direct download stays here until the date above. The Google Drive copy keeps working after that."
+      : "Open the video in Google Drive to watch or download it."}
+      <button class="link-btn" id="copyBtn">Copy this page's link</button></p>`;
+  $("card").innerHTML = html;
+  $("copyBtn").onclick = async () => {
+    try { await navigator.clipboard.writeText(location.href); } catch {}
+    $("toast").textContent = "Link copied"; $("toast").classList.add("show");
+    setTimeout(() => $("toast").classList.remove("show"), 2000);
+  };
+}
+load();
+</script>
+</body>
+</html>

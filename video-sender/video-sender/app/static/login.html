@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%232f6bff%22/%3E%3Cpath d=%22M12 9l11 7-11 7z%22 fill=%22white%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body class="stage">
+<header class="top"><div class="brand"><img id="logo" class="hidden" alt=""><span id="bname">Video Sender</span></div></header>
+<div class="stage-body">
+  <form class="panel login" method="post" action="/login">
+    <h1>Welcome back</h1>
+    <p>Enter the app password to continue.</p>
+    <input type="password" name="password" placeholder="Password" autofocus required>
+    <button class="btn primary big" type="submit">Log in</button>
+    <div class="err hidden" id="err">That password is not right. Try again.</div>
+  </form>
+</div>
+<script>
+if (location.search.includes("wrong")) document.getElementById("err").classList.remove("hidden");
+fetch("/brand").then(r => r.json()).then(b => {
+  document.documentElement.style.setProperty("--accent", b.accent_color);
+  document.getElementById("bname").textContent = b.brand_name;
+  document.title = b.brand_name + " · Log in";
+  if (b.has_logo) { const l = document.getElementById("logo"); l.src = "/brand/logo"; l.classList.remove("hidden"); }
+}).catch(() => {});
+</script>
+</body>
+</html>

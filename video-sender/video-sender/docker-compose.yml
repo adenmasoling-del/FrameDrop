@@ -1,0 +1,24 @@
+# For your own server (VPS). Starts the app plus Caddy, which gets a free
+# HTTPS certificate for your domain automatically.
+#   1. Point your domain (e.g. video.example.com) at the server's IP address.
+#   2. Fill in .env (copy .env.example). Set PUBLIC_URL=https://video.example.com
+#   3. Run:  DOMAIN=video.example.com docker compose up -d --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN, e.g. DOMAIN=video.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [app]
+volumes:
+  caddy_data:

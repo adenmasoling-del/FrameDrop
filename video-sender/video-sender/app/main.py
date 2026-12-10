@@ -1,0 +1,720 @@
+"""One-step video sender: upload -> 1080p + logo + clock -> Google Drive -> email everyone."""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import re
+import secrets
+import shutil
+import threading
+import time
+import traceback
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from starlette.middleware.sessions import SessionMiddleware
+
+from . import pipeline
+
+os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
+
+DATA = Path(os.environ.get("DATA_DIR", "./data")).resolve()
+# Big video files can live somewhere other than the small settings folder
+WORK = Path(os.environ.get("WORK_DIR", str(DATA))).resolve()
+UPLOADS, OUTPUTS, JOBS = WORK / "uploads", WORK / "outputs", DATA / "jobs"
+for d in (UPLOADS, OUTPUTS, JOBS):
+    d.mkdir(parents=True, exist_ok=True)
+TOKEN = DATA / "google_token.json"
+SETTINGS = DATA / "settings.json"
+LOGO = DATA / "logo.png"
+STATIC = Path(__file__).parent / "static"
+
+APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
+SECRET_KEY = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "http://localhost:8000").rstrip("/")
+KEEP_DAYS = float(os.environ.get("KEEP_DAYS", "3"))
+EMAIL_DELAY = float(os.environ.get("EMAIL_DELAY_SECONDS", "1"))
+EMAIL_METHOD = os.environ.get("EMAIL_METHOD", "gmail_api")  # or "smtp"
+
+DEFAULTS = {
+    "subject": "New video: {title}",
+    "body": ("Hi {first_name},\n\nHere is the latest video:\n\n{links}\n\n"
+             "Click the link to watch or download it.\n\nRegards"),
+    "recipients": "",
+    "show_clock": True,
+    "clock_format": "mm:ss",
+    "clock_start": "",
+    "clock_position": "top-left",
+    "clock_size": 48,
+    "logo_position": "top-right",
+    "logo_width": 220,
+    "drive_folder": "Processed videos",
+    "sender_name": "",
+    # file naming: the analyst fills in project + date per send, the format stays the same
+    "name_template": "{project} - {date}",
+    "date_format": "YYYY-MM-DD",
+    "project_name": "",
+    # where {links} in the email points: "share" = your download page, "drive" = Google Drive
+    "link_target": "share",
+    # look of the app and of the download page people receive
+    "brand_name": "Video Sender",
+    "brand_tagline": "Match videos, ready to watch",
+    "accent_color": "#2f6bff",
+}
+
+app = FastAPI(title="One-Step Video Sender")
+app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY, max_age=60 * 60 * 24 * 30,
+                   https_only=PUBLIC_URL.startswith("https"))
+
+# ---------------------------------------------------------------- helpers
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def load_settings() -> dict:
+    s = dict(DEFAULTS)
+    if SETTINGS.is_file():
+        s.update(json.loads(SETTINGS.read_text()))
+    return s
+
+
+def save_settings(s: dict) -> None:
+    SETTINGS.write_text(json.dumps({k: s[k] for k in DEFAULTS if k in s}, indent=2))
+
+
+def clean_settings(s: dict) -> None:
+    """Keep values that end up in page styles or choices to known-safe shapes."""
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", s.get("accent_color", "")):
+        s["accent_color"] = DEFAULTS["accent_color"]
+    if s.get("link_target") not in ("share", "drive"):
+        s["link_target"] = "share"
+    if s.get("date_format") not in pipeline.DATE_FORMATS:
+        s["date_format"] = DEFAULTS["date_format"]
+    s["brand_name"] = (s.get("brand_name") or DEFAULTS["brand_name"])[:60]
+    s["brand_tagline"] = (s.get("brand_tagline") or "")[:120]
+    s["name_template"] = (s.get("name_template") or DEFAULTS["name_template"])[:120]
+
+
+def safe_name(name: str) -> str:
+    stem = re.sub(r"[^A-Za-z0-9._ -]+", "_", Path(name).stem).strip() or "video"
+    return stem[:80]
+
+
+def logged_in(request: Request) -> bool:
+    return not APP_PASSWORD or request.session.get("ok") is True
+
+
+def require_login(request: Request) -> None:
+    if not logged_in(request):
+        raise HTTPException(401, "Please log in again.")
+
+
+def cleanup_old_files() -> None:
+    cutoff = time.time() - KEEP_DAYS * 86400
+    for folder in (UPLOADS, OUTPUTS):
+        for f in folder.iterdir():
+            try:
+                if f.stat().st_mtime < cutoff:
+                    shutil.rmtree(f) if f.is_dir() else f.unlink()
+            except OSError:
+                pass
+
+# ---------------------------------------------------------------- jobs
+
+_jobs: dict[str, dict] = {}
+_lock = threading.Lock()
+_queue: "queue.Queue[str]" = queue.Queue()
+
+
+def save_job(job: dict) -> None:
+    with _lock:
+        _jobs[job["id"]] = job
+        (JOBS / f"{job['id']}.json").write_text(json.dumps(job, indent=1))
+
+
+def get_job(job_id: str) -> dict | None:
+    if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+        return None
+    with _lock:
+        if job_id in _jobs:
+            return _jobs[job_id]
+    f = JOBS / f"{job_id}.json"
+    return json.loads(f.read_text()) if f.is_file() else None
+
+
+def job_by_token(token: str) -> dict | None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{10,64}", token or ""):
+        return None
+    with _lock:
+        for j in _jobs.values():
+            if j.get("share") and secrets.compare_digest(j["share"], token):
+                return j
+    return None
+
+
+def share_url(job: dict) -> str:
+    return f"{PUBLIC_URL}/s/{job['share']}" if job.get("share") else ""
+
+
+def log(job: dict, text: str) -> None:
+    job["log"].append(f"{datetime.now().strftime('%H:%M:%S')}  {text}")
+    save_job(job)
+
+
+def load_old_jobs() -> None:
+    for f in JOBS.glob("*.json"):
+        try:
+            job = json.loads(f.read_text())
+        except Exception:
+            continue
+        if job.get("status") in ("queued", "working"):
+            job["status"] = "failed"
+            job["log"].append("The server restarted while this was running. Please start it again.")
+        _jobs[job["id"]] = job
+
+
+def send_all(job: dict, creds, people: list[dict]) -> None:
+    """Email every person in `people`; records results on the job."""
+    s = job["settings"]
+    links = [v for v in job["videos"] if v.get("link")]
+    drive_text = "\n".join(f"{v['title']}: {v['link']}" if len(links) > 1 else v["link"]
+                           for v in links)
+    page = share_url(job)
+    links_text = page if (s.get("link_target") == "share" and page) else drive_text
+    titles = ", ".join(v["title"] for v in links)
+    sender = ""
+    if s.get("sender_name") and job.get("sender_email"):
+        sender = f'{s["sender_name"]} <{job["sender_email"]}>'
+    total = len(people)
+    for i, p in enumerate(people, 1):
+        try:
+            msg = pipeline.build_message(
+                sender, p["email"],
+                pipeline.fill_template(s["subject"], p["name"], links_text, titles, page, drive_text),
+                pipeline.fill_template(s["body"], p["name"], links_text, titles, page, drive_text))
+            if EMAIL_METHOD == "smtp":
+                pipeline.send_email_smtp(msg)
+            else:
+                pipeline.send_email_gmail_api(creds, msg)
+            job["sent"].append(p)
+            job["failed"] = [f for f in job["failed"] if f["email"] != p["email"]]
+            log(job, f"Sent to {p['name'] or p['email']} ({i}/{total})")
+        except Exception as e:  # keep going, report at the end
+            reason = str(e).splitlines()[0][:200]
+            job["failed"] = [f for f in job["failed"] if f["email"] != p["email"]]
+            job["failed"].append({**p, "reason": reason})
+            log(job, f"FAILED to send to {p['email']}: {reason}")
+        job["step_progress"] = i / total
+        save_job(job)
+        if i < total:
+            time.sleep(EMAIL_DELAY)
+
+
+def run_job(job: dict) -> None:
+    s = job["settings"]
+    job["status"] = "working"
+    log(job, "Started.")
+    creds = pipeline.load_credentials(TOKEN)
+    if creds is None:
+        raise RuntimeError("Google is not connected. Open Settings and click 'Connect Google'.")
+
+    folder_id = os.environ.get("DRIVE_FOLDER_ID") or None
+    if not folder_id and s.get("drive_folder"):
+        folder_id = pipeline.get_or_create_folder(creds, s["drive_folder"])
+
+    n = len(job["videos"])
+    for i, v in enumerate(job["videos"], 1):
+        label = f"video {i} of {n}" if n > 1 else "the video"
+        # 1. convert + logo + clock
+        job["step"] = f"Converting {label} to 1080p with logo and clock"
+        job["step_progress"] = 0
+        log(job, f"Converting '{v['original']}'...")
+        last = [0.0]
+
+        def prog(p, last=last):
+            job["step_progress"] = p
+            if p - last[0] >= 0.02 or p >= 1:
+                last[0] = p
+                save_job(job)
+
+        job_dir = OUTPUTS / job["id"]
+        job_dir.mkdir(exist_ok=True)
+        stem = v.get("file_name") or safe_name(v["original"])
+        out = job_dir / f"{stem}.mp4"
+        if out.exists():
+            out = job_dir / f"{stem} ({i}).mp4"
+        logo = str(LOGO) if LOGO.is_file() else None
+        if v.get("inputs"):
+            job["step"] = f"Joining {len(v['inputs'])} clips into one 1080p video with logo and clock"
+            pipeline.merge_videos(v["inputs"], str(out), logo, {**s, "clip_starts": v.get("clip_starts", [])}, prog)
+        else:
+            pipeline.process_video(v["path"], str(out), logo, s, prog)
+        v["output"] = str(out)
+        v["size_mb"] = round(out.stat().st_size / 1e6, 1)
+        log(job, f"{'Joined and converted' if v.get('inputs') else 'Converted'}: {out.name} ({v['size_mb']} MB).")
+        for raw in v.get("inputs") or [v.get("path")]:
+            try:
+                os.remove(raw)  # raw upload no longer needed
+            except (OSError, TypeError):
+                pass
+
+        # 2. Google Drive
+        job["step"] = f"Uploading {label} to Google Drive"
+        job["step_progress"] = 0
+        last[0] = 0.0
+        v["link"] = pipeline.upload_to_drive(creds, str(out), folder_id, prog)
+        log(job, f"On Google Drive: {v['link']}")
+
+    job["expires_at"] = datetime.fromtimestamp(time.time() + KEEP_DAYS * 86400,
+                                               timezone.utc).isoformat(timespec="seconds")
+    if job.get("link_only"):
+        job["step"] = "Finished"
+        job["status"] = "done"
+        log(job, f"Done. Your download link: {share_url(job)}")
+        return
+
+    # 3. email
+    people = job["recipients"]
+    if job.get("test_only"):
+        if not job.get("sender_email"):
+            raise RuntimeError("Could not read your Google email address for the test send.")
+        people = [{"name": "Test", "email": job["sender_email"]}]
+        log(job, "Test mode: sending only to you.")
+    job["step"] = f"Emailing {len(people)} people"
+    job["step_progress"] = 0
+    send_all(job, creds, people)
+
+    job["step"] = "Finished"
+    job["status"] = "done" if not job["failed"] else "done_with_errors"
+    log(job, f"Done. Sent: {len(job['sent'])}. Failed: {len(job['failed'])}.")
+
+
+def worker() -> None:
+    while True:
+        job_id = _queue.get()
+        job = get_job(job_id)
+        if not job:
+            continue
+        try:
+            if job.get("retry_only"):
+                job["retry_only"] = False
+                job["status"] = "working"
+                people = [{"name": f["name"], "email": f["email"]} for f in job["failed"]]
+                job["step"] = f"Retrying {len(people)} failed emails"
+                send_all(job, pipeline.load_credentials(TOKEN), people)
+                job["step"] = "Finished"
+                job["status"] = "done" if not job["failed"] else "done_with_errors"
+                log(job, f"Retry done. Still failed: {len(job['failed'])}.")
+            else:
+                run_job(job)
+        except Exception as e:
+            traceback.print_exc()
+            job["status"] = "failed"
+            job["error"] = str(e)
+            log(job, f"STOPPED: {e}")
+        finally:
+            job["finished_at"] = now()
+            save_job(job)
+            cleanup_old_files()
+
+
+@app.on_event("startup")
+def _start() -> None:
+    load_old_jobs()
+    cleanup_old_files()
+    threading.Thread(target=worker, daemon=True).start()
+
+# ---------------------------------------------------------------- pages
+
+@app.get("/", response_class=HTMLResponse)
+def index(request: Request):
+    if not logged_in(request):
+        return RedirectResponse("/login")
+    return HTMLResponse((STATIC / "index.html").read_text(encoding="utf-8"))
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page():
+    return HTMLResponse((STATIC / "login.html").read_text(encoding="utf-8"))
+
+
+@app.post("/login")
+def login(request: Request, password: str = Form(...)):
+    if APP_PASSWORD and secrets.compare_digest(password, APP_PASSWORD):
+        request.session["ok"] = True
+        return RedirectResponse("/", status_code=303)
+    time.sleep(1)
+    return RedirectResponse("/login?wrong=1", status_code=303)
+
+
+@app.get("/logout")
+def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/login")
+
+
+@app.get("/theme.css")
+def theme_css():
+    return FileResponse(STATIC / "theme.css", media_type="text/css")
+
+
+@app.get("/healthz")
+def health():
+    return {"ok": True}
+
+# ---------------------------------------------------------------- Google connect
+
+def _flow(state=None, code_verifier=None):
+    from google_auth_oauthlib.flow import Flow
+    cid, csec = os.environ.get("GOOGLE_CLIENT_ID"), os.environ.get("GOOGLE_CLIENT_SECRET")
+    if not cid or not csec:
+        raise HTTPException(500, "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set on the server.")
+    cfg = {"web": {"client_id": cid, "client_secret": csec,
+                   "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                   "token_uri": "https://oauth2.googleapis.com/token"}}
+    return Flow.from_client_config(cfg, scopes=pipeline.SCOPES, state=state,
+                                   code_verifier=code_verifier,
+                                   redirect_uri=f"{PUBLIC_URL}/google/callback")
+
+
+@app.get("/google/connect")
+def google_connect(request: Request):
+    require_login(request)
+    flow = _flow()
+    url, state = flow.authorization_url(access_type="offline", prompt="consent",
+                                        include_granted_scopes="true")
+    request.session["oauth_state"] = state
+    request.session["oauth_verifier"] = flow.code_verifier
+    return RedirectResponse(url)
+
+
+@app.get("/google/callback")
+def google_callback(request: Request):
+    require_login(request)
+    if request.query_params.get("error"):
+        return RedirectResponse("/?google=cancelled")
+    flow = _flow(request.session.get("oauth_state"), request.session.get("oauth_verifier"))
+    flow.fetch_token(authorization_response=f"{PUBLIC_URL}/google/callback?{request.url.query}")
+    TOKEN.write_text(flow.credentials.to_json())
+    return RedirectResponse("/?google=connected")
+
+
+def google_email(creds) -> str:
+    from google.auth.transport.requests import AuthorizedSession
+    r = AuthorizedSession(creds).get("https://openidconnect.googleapis.com/v1/userinfo", timeout=20)
+    return r.json().get("email", "") if r.ok else ""
+
+
+@app.post("/google/disconnect")
+def google_disconnect(request: Request):
+    require_login(request)
+    TOKEN.unlink(missing_ok=True)
+    return {"ok": True}
+
+# ---------------------------------------------------------------- API
+
+@app.get("/api/status")
+def status(request: Request):
+    require_login(request)
+    g = {"connected": False, "email": ""}
+    try:
+        creds = pipeline.load_credentials(TOKEN)
+        if creds:
+            g = {"connected": True, "email": google_email(creds)}
+    except Exception as e:
+        g = {"connected": False, "email": "", "error": f"Google connection expired: {e}"}
+    return {"google": g, "settings": load_settings(), "has_logo": LOGO.is_file(),
+            "google_configured": bool(os.environ.get("GOOGLE_CLIENT_ID")),
+            "email_method": EMAIL_METHOD, "date_formats": list(pipeline.DATE_FORMATS),
+            "keep_days": KEEP_DAYS}
+
+
+@app.post("/api/settings")
+async def update_settings(request: Request):
+    require_login(request)
+    body = await request.json()
+    s = load_settings()
+    for k, default in DEFAULTS.items():
+        if k in body:
+            s[k] = type(default)(body[k]) if not isinstance(default, bool) else bool(body[k])
+    clean_settings(s)
+    save_settings(s)
+    return {"ok": True}
+
+
+@app.post("/api/logo")
+async def upload_logo(request: Request, file: UploadFile):
+    require_login(request)
+    data = await file.read()
+    if not data.startswith(b"\x89PNG") and not data[:3] == b"\xff\xd8\xff":
+        raise HTTPException(400, "The logo must be a PNG (best, keeps see-through background) or JPG.")
+    LOGO.write_bytes(data)
+    return {"ok": True}
+
+
+@app.delete("/api/logo")
+def delete_logo(request: Request):
+    require_login(request)
+    LOGO.unlink(missing_ok=True)
+    return {"ok": True}
+
+
+@app.get("/api/logo")
+def get_logo(request: Request):
+    require_login(request)
+    if not LOGO.is_file():
+        raise HTTPException(404)
+    return FileResponse(LOGO)
+
+
+@app.post("/api/upload_chunk")
+async def upload_chunk(request: Request, upload_id: str = Form(...), index: int = Form(...),
+                       chunk: UploadFile = Form(...)):
+    """Videos arrive in small pieces so big files survive slow connections and host limits."""
+    require_login(request)
+    if not re.fullmatch(r"[a-f0-9]{32}", upload_id):
+        raise HTTPException(400, "bad upload id")
+    part = UPLOADS / f"{upload_id}.part"
+    meta = UPLOADS / f"{upload_id}.next"
+    expected = int(meta.read_text()) if meta.is_file() else 0
+    if index != expected:
+        if index < expected:
+            return {"ok": True, "next": expected}  # repeat of a piece we already have
+        raise HTTPException(409, f"expected piece {expected}")
+    with open(part, "ab") as f:
+        while data := await chunk.read(1024 * 1024):
+            f.write(data)
+    meta.write_text(str(index + 1))
+    return {"ok": True, "next": index + 1}
+
+
+@app.post("/api/uploads/new")
+def new_upload(request: Request):
+    require_login(request)
+    return {"upload_id": uuid.uuid4().hex}
+
+
+@app.post("/api/jobs")
+async def create_job(request: Request):
+    require_login(request)
+    body = await request.json()
+    creds = pipeline.load_credentials(TOKEN)
+    if creds is None:
+        raise HTTPException(400, "Connect Google first (Settings, then 'Connect Google').")
+    people = pipeline.parse_recipients(body.get("recipients", ""))
+    link_only = bool(body.get("link_only"))
+    test_only = bool(body.get("test_only")) and not link_only
+    if not people and not test_only and not link_only:
+        raise HTTPException(400, "Add at least one email address, or choose 'Just make a link'.")
+    if link_only:
+        people = []
+    videos = []
+    for v in body.get("videos", []):
+        uid = v.get("upload_id", "")
+        part = UPLOADS / f"{uid}.part"
+        if not re.fullmatch(r"[a-f0-9]{32}", uid) or not part.is_file():
+            raise HTTPException(400, f"The upload of {v.get('name')} did not finish. Please try again.")
+        final = UPLOADS / f"{uid}{Path(v.get('name', 'video.mp4')).suffix[:8] or '.mp4'}"
+        part.rename(final)
+        (UPLOADS / f"{uid}.next").unlink(missing_ok=True)
+        videos.append({"original": v.get("name", "video"), "path": str(final),
+                       "clip_start": str(v.get("clip_start", ""))[:12]})
+    if not videos:
+        raise HTTPException(400, "Add at least one video.")
+
+    s = load_settings()
+    for k, default in DEFAULTS.items():  # this send's choices override saved defaults
+        if k in body:
+            s[k] = type(default)(body[k]) if not isinstance(default, bool) else bool(body[k])
+    clean_settings(s)
+    try:
+        pipeline.parse_clock_start(s.get("clock_start", ""))
+        for v in videos:
+            pipeline.parse_clock_start(v["clip_start"])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+    # name the finished file(s) from the format, e.g. "Home FC vs City - 2026-12-10"
+    date_iso = str(body.get("date", ""))[:10]
+    merge = bool(body.get("merge")) and len(videos) > 1
+    if merge:
+        videos = [{"original": " + ".join(v["original"] for v in videos),
+                   "inputs": [v["path"] for v in videos],
+                   "clip_starts": [v["clip_start"] for v in videos]}]
+    for i, v in enumerate(videos, 1):
+        v["file_name"] = pipeline.make_file_name(
+            s["name_template"], s["project_name"], date_iso, s["date_format"],
+            v["original"].split(" + ")[0], part=i if len(videos) > 1 else 0)
+        v["title"] = v["file_name"]
+    if body.get("remember"):
+        save_settings(s)
+
+    job = {"id": uuid.uuid4().hex, "created_at": now(), "status": "queued",
+           "step": "Waiting for the previous job to finish", "step_progress": 0,
+           "videos": videos, "recipients": people, "settings": s, "test_only": test_only,
+           "link_only": link_only, "merge": merge, "share": secrets.token_urlsafe(16),
+           "sender_email": google_email(creds), "sent": [], "failed": [], "log": []}
+    what = f"{len(job['videos'][0]['inputs'])} clips joined into one video" if merge else f"{len(videos)} video(s)"
+    log(job, f"Queued: {what}, " + ("link only, no emails." if link_only else f"{len(people)} people."))
+    _queue.put(job["id"])
+    return {"job_id": job["id"]}
+
+
+@app.get("/api/jobs")
+def list_jobs(request: Request):
+    require_login(request)
+    with _lock:
+        jobs = sorted(_jobs.values(), key=lambda j: j["created_at"], reverse=True)[:20]
+    return [{"id": j["id"], "created_at": j["created_at"], "status": j["status"],
+             "videos": [v["title"] for v in j["videos"]], "link_only": j.get("link_only", False),
+             "share_url": share_url(j) if j["status"] in ("done", "done_with_errors") else "",
+             "sent": len(j["sent"]), "failed": len(j["failed"])} for j in jobs]
+
+
+@app.get("/api/jobs/{job_id}")
+def job_status(request: Request, job_id: str):
+    require_login(request)
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    out = {k: job[k] for k in ("id", "status", "step", "step_progress", "sent", "failed",
+                               "log", "created_at", "test_only", "link_only", "merge",
+                               "expires_at") if k in job}
+    out["share_url"] = share_url(job)
+    out["error"] = job.get("error", "")
+    out["videos"] = [{"title": v["title"], "link": v.get("link", ""),
+                      "size_mb": v.get("size_mb"),
+                      "download": bool(v.get("output") and Path(v["output"]).is_file())}
+                     for v in job["videos"]]
+    out["total_recipients"] = len(job["recipients"])
+    return out
+
+
+@app.post("/api/jobs/{job_id}/retry")
+def retry_failed(request: Request, job_id: str):
+    require_login(request)
+    job = get_job(job_id)
+    if not job or not job["failed"] or job["status"] in ("queued", "working"):
+        raise HTTPException(400, "Nothing to retry.")
+    job["retry_only"] = True
+    job["status"] = "queued"
+    log(job, "Retry requested.")
+    _queue.put(job_id)
+    return {"ok": True}
+
+
+@app.get("/api/jobs/{job_id}/video/{n}")
+def download(request: Request, job_id: str, n: int):
+    require_login(request)
+    job = get_job(job_id)
+    if not job or not (0 <= n < len(job["videos"])):
+        raise HTTPException(404)
+    p = job["videos"][n].get("output")
+    if not p or not Path(p).is_file():
+        raise HTTPException(404, "This file was cleaned up. It is still on Google Drive.")
+    return FileResponse(p, filename=Path(p).name, media_type="video/mp4")
+
+
+@app.post("/api/jobs/{job_id}/unshare")
+def unshare(request: Request, job_id: str):
+    """Turn off a download page (the Google Drive link keeps working)."""
+    require_login(request)
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(404)
+    job["share"] = ""
+    log(job, "Download page turned off.")
+    return {"ok": True}
+
+# ---------------------------------------------------------------- public download page
+
+def _share_files(job: dict) -> list[dict]:
+    live = bool(job.get("expires_at")) and job["expires_at"] > now()
+    files = []
+    for i, v in enumerate(job["videos"]):
+        has_file = live and bool(v.get("output")) and Path(v["output"]).is_file()
+        if not (v.get("link") or has_file):
+            continue
+        files.append({"n": i, "name": Path(v["output"]).name if v.get("output") else v["title"] + ".mp4",
+                      "size_mb": v.get("size_mb"), "drive": v.get("link", ""), "direct": has_file})
+    return files
+
+
+def _public_job(token: str) -> dict:
+    job = job_by_token(token)
+    if not job or job["status"] not in ("done", "done_with_errors"):
+        raise HTTPException(404, "This link does not exist or has been turned off.")
+    return job
+
+
+def _public_brand() -> dict:
+    s = load_settings()
+    return {k: s[k] for k in ("brand_name", "brand_tagline", "accent_color")} | {"has_logo": LOGO.is_file()}
+
+
+@app.get("/s/{token}", response_class=HTMLResponse)
+def share_page(token: str):
+    if not job_by_token(token):
+        return HTMLResponse((STATIC / "share.html").read_text(encoding="utf-8"), status_code=404)
+    return HTMLResponse((STATIC / "share.html").read_text(encoding="utf-8"))
+
+
+@app.get("/s/{token}/info")
+def share_info(token: str):
+    job = _public_job(token)
+    files = _share_files(job)
+    return {"brand": _public_brand(), "files": files, "created_at": job["created_at"],
+            "expires_at": job.get("expires_at", ""), "sender": job["settings"].get("sender_name", ""),
+            "total_mb": round(sum(f["size_mb"] or 0 for f in files), 1)}
+
+
+def _share_file(token: str, n: int) -> str:
+    job = _public_job(token)
+    f = next((f for f in _share_files(job) if f["n"] == n), None)
+    if not f or not f["direct"]:
+        raise HTTPException(404, "The direct download has expired. Use the Google Drive button instead.")
+    return job["videos"][n]["output"]
+
+
+@app.get("/s/{token}/download/{n}")
+def share_download(token: str, n: int):
+    p = _share_file(token, n)
+    return FileResponse(p, filename=Path(p).name, media_type="video/mp4")
+
+
+@app.get("/s/{token}/watch/{n}")
+def share_watch(token: str, n: int):
+    return FileResponse(_share_file(token, n), media_type="video/mp4",
+                        content_disposition_type="inline")
+
+
+@app.get("/brand")
+def brand():
+    return _public_brand()
+
+
+@app.get("/brand/logo")
+def brand_logo():
+    if not LOGO.is_file():
+        raise HTTPException(404)
+    return FileResponse(LOGO)
+
+
+@app.get("/api/jobs/{job_id}/report.csv")
+def report(request: Request, job_id: str):
+    require_login(request)
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(404)
+    lines = ["name,email,result,reason"]
+    q = lambda t: '"' + str(t).replace('"', '""') + '"'
+    lines += [",".join(map(q, [p["name"], p["email"], "sent", ""])) for p in job["sent"]]
+    lines += [",".join(map(q, [p["name"], p["email"], "FAILED", p.get("reason", "")]))
+              for p in job["failed"]]
+    return HTMLResponse("\n".join(lines), media_type="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="send-report-{job_id[:8]}.csv"'})

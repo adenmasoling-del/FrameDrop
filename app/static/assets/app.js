@@ -1,7 +1,7 @@
 // FrameDrop editor: import footage, cut it on a timeline, then compress it in the
 // browser (graphics chip via WebCodecs) and stream the result straight to Google Drive.
 import {
-  Input, BlobSource, ALL_FORMATS, Output, Mp4OutputFormat, StreamTarget,
+  Input, BlobSource, ALL_FORMATS, Output, Mp4OutputFormat, StreamTarget, BufferTarget,
   CanvasSource, AudioSampleSource, AudioSample, VideoSampleSink, AudioSampleSink, CanvasSink,
   Quality, canEncodeVideo, canEncodeAudio,
 } from "./mediabunny.min.mjs";
@@ -153,7 +153,7 @@ async function loadStatus() {
     await api("/google/disconnect", {method: "POST"}); loadStatus();
   };
   const warn = !status.google_configured ? "The server has no Google keys yet (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)."
-    : !g.connected ? `Connect Google so exports can go to your Drive. <a href="/google/connect">Connect Google</a>` + (g.error ? `<div class="err">${esc(g.error)}</div>` : "") : "";
+    : !g.connected ? `To make share links, <a href="/google/connect">connect Google</a>. No Google account? Choose <b>Save to computer</b> under Share.` + (g.error ? `<div class="err">${esc(g.error)}</div>` : "") : "";
   $("setupWarn").innerHTML = warn; $("setupWarn").classList.toggle("hidden", !warn);
   if (status.has_logo) {
     const u = "/api/logo?" + Date.now();
@@ -657,9 +657,10 @@ $("matchDate").value = new Date(Date.now() - new Date().getTimezoneOffset() * 6e
 // share mode + recipients
 function mode() { return getVal("mode"); }
 function updateMode() {
-  const email = mode() === "email";
-  $("emailPart").classList.toggle("hidden", !email); $("linkPart").classList.toggle("hidden", email);
-  $("goBtn").textContent = email ? "Export & email" : "Export & make link";
+  const m = mode(), email = m === "email", save = m === "save";
+  $("emailPart").classList.toggle("hidden", !email); $("linkPart").classList.toggle("hidden", m !== "link");
+  $("savePart").classList.toggle("hidden", !save);
+  $("goBtn").textContent = email ? "Export & email" : save ? "Export & save" : "Export & make link";
 }
 document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = updateMode);
 function countRecipients() {
@@ -798,13 +799,18 @@ async function runExport() {
   const p = plan(); if (!p) return;
   $("formErr").textContent = "";
   if (!support.webcodecs) return $("formErr").textContent = "Open FrameDrop in Chrome or Edge to export.";
-  if (!status?.google?.connected) return $("formErr").textContent = "Connect Google first (Settings).";
+  const saving = mode() === "save";
+  if (!saving && !status?.google?.connected) return $("formErr").textContent = "Connect Google first (Settings).";
   if (mode() === "email" && !$("test_only").checked && !/@/.test($("recipients").value)) return $("formErr").textContent = "Add at least one email address, tick 'Test run', or choose 'Just make a link'.";
   for (const m of p.si.used) if (!m.canDecode) return $("formErr").textContent = `This browser can't decode ${m.name}. Remove it or use Chrome/Edge.`;
   if (!(await canEncodeVideo(p.codec, {width: p.W, height: p.H, bitrate: p.vbr, frameRate: p.fps}).catch(() => false)))
     return $("formErr").textContent = `This computer can't make ${p.W}×${p.H} ${p.codec === "hevc" ? "H.265" : "H.264"} video. Pick a lower resolution or the other format.`;
   const hwOk = await canEncodeVideo(p.codec, {width: p.W, height: p.H, bitrate: p.vbr, frameRate: p.fps, hardwareAcceleration: "prefer-hardware"}).catch(() => false);
-  let audioCodec = null;
+  let audioCodec = null, saveHandle = null;
+  if (saving && window.showSaveFilePicker) {
+    try { saveHandle = await showSaveFilePicker({suggestedName: fileName(), types: [{description: "MP4 video", accept: {"video/mp4": [".mp4"]}}]}); }
+    catch (e) { if (e.name === "AbortError") return; throw e; }
+  }
   if (p.si.hasAudio) {
     for (const c of ["aac", "opus"]) if (await canEncodeAudio(c, {numberOfChannels: 2, sampleRate: 48000, bitrate: 128e3}).catch(() => false)) { audioCodec = c; break; }
   }
@@ -818,11 +824,18 @@ async function runExport() {
   let output = null, uploader = null;
   const t0 = performance.now(); let vDone = 0, frames = 0;
   try {
-    setStep("Starting the upload to your Google Drive…");
-    const {upload_url} = await postJSON("/api/drive/start", {name});
-    uploader = new DriveUploader(upload_url);
-    output = new Output({format: new Mp4OutputFormat({fastStart: "fragmented", minimumFragmentDuration: 2}),
-                         target: new StreamTarget(uploader.writable(), {chunked: true, chunkSize: 4 * 1024 * 1024})});
+    let target;
+    if (saving) {
+      setStep("Getting ready to save to your computer…");
+      uploader = new LocalSaver(saveHandle ? await saveHandle.createWritable() : null);
+      target = uploader.target();
+    } else {
+      setStep("Starting the upload to your Google Drive…");
+      const {upload_url} = await postJSON("/api/drive/start", {name});
+      uploader = new DriveUploader(upload_url);
+      target = new StreamTarget(uploader.writable(), {chunked: true, chunkSize: 4 * 1024 * 1024});
+    }
+    output = new Output({format: new Mp4OutputFormat({fastStart: "fragmented", minimumFragmentDuration: 2}), target});
     const canvas = new OffscreenCanvas(p.W, p.H);
     const ctx = canvas.getContext("2d", {alpha: false});
     const vsrc = new CanvasSource(canvas, {codec: p.codec, bitrate: Math.round(p.vbr), keyFrameInterval: 2,
@@ -835,7 +848,7 @@ async function runExport() {
     }
     await output.start();
     current = {output, uploader};
-    setStep(`Compressing to ${p.W}×${p.H} and uploading at the same time`);
+    setStep(saving ? `Compressing to ${p.W}×${p.H} and saving to this computer` : `Compressing to ${p.W}×${p.H} and uploading at the same time`);
     const stats = setInterval(() => showStats(p, vDone, frames, t0, uploader), 500);
 
     // audio runs alongside the video but never more than a few seconds ahead of it.
@@ -914,8 +927,16 @@ async function runExport() {
     vsrc.close();
     await audioJob; asrc?.close();
     vDone = p.dur;
-    setStep("Finishing the upload…");
+    setStep(saving ? "Finishing the file…" : "Finishing the upload…");
     await output.finalize();
+    if (saving) {
+      const size = await uploader.finish(name, output.target);
+      clearInterval(stats); showStats(p, p.dur, frames, t0, uploader);
+      $("mTitle").textContent = "Saved ✓"; setStep(`${name} · ${fmtBytes(size)}`);
+      $("mResult").innerHTML = `<div class="notice ok">${saveHandle ? "Saved to the place you picked on this computer." : "Your browser downloaded the file (check your Downloads folder)."} You can send it any way you like.</div>`;
+      $("mHint").classList.add("hidden"); $("mCancel").classList.add("hidden"); $("mClose").classList.remove("hidden");
+      current = null; return;
+    }
     const file = await uploader.result;
     clearInterval(stats); showStats(p, p.dur, frames, t0, uploader);
     if (!file || !file.id) throw new Error("Google Drive did not confirm the upload.");
@@ -937,6 +958,30 @@ async function runExport() {
   }
 }
 $("goBtn").onclick = () => runExport().catch(e => { $("formErr").textContent = e.message || String(e); });
+
+// Saves the export on this computer: streams to the chosen file (Chrome/Edge), or builds it in memory and downloads it.
+class LocalSaver {
+  constructor(fileStream) { this.fs = fileStream; this.written = 0; this.uploaded = 0; this.failed = false; }
+  target() {
+    if (!this.fs) return new BufferTarget();
+    const self = this;
+    return new StreamTarget(new WritableStream({
+      async write(chunk) {
+        await self.fs.write({type: "write", position: chunk.position, data: chunk.data});
+        self.written = self.uploaded = Math.max(self.written, chunk.position + chunk.data.byteLength);
+      },
+      async close() { if (!self.failed) await self.fs.close(); },
+    }), {chunked: true, chunkSize: 8 * 1024 * 1024});
+  }
+  async finish(name, target) {
+    if (this.fs) return this.written;
+    const blob = new Blob([target.buffer], {type: "video/mp4"});
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return blob.size;
+  }
+  fail() { this.failed = true; this.fs?.abort?.().catch(() => {}); }
+}
 
 // ------------------------------------------------------------------ export modal
 function openModal() {

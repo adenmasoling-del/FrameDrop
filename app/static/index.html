@@ -121,9 +121,11 @@
       <div class="blk" style="border-bottom:0">
         <h3>Share</h3>
         <div class="seg" style="margin-top:8px">
-          <label style="margin:0"><input type="radio" name="mode" value="link" checked><span>Just make a link</span></label>
+          <label style="margin:0"><input type="radio" name="mode" value="link" checked><span>Make a link</span></label>
           <label style="margin:0"><input type="radio" name="mode" value="email"><span>Email people</span></label>
+          <label style="margin:0"><input type="radio" name="mode" value="save"><span>Save to computer</span></label>
         </div>
+        <div id="savePart" class="hidden hint" style="margin-top:8px">The finished video is saved straight onto this computer. No Google account needed. You choose where in the next step.</div>
         <div id="emailPart" class="hidden">
           <label for="recipients">Who gets it? <span class="hint" id="recCount">0 people</span></label>
           <textarea id="recipients" rows="4" placeholder="One per line:&#10;Thabo Mokoena, thabo@example.com&#10;lerato@example.com"></textarea>

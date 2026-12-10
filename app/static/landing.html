@@ -28,6 +28,17 @@
   .cta .btn{padding:14px 22px;font-size:15px;border-radius:12px}
   .small-note{margin-top:12px;font-size:13px;color:var(--dim)}
   .meter{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:26px;box-shadow:0 40px 120px rgba(0,0,0,.6)}
+  .calc-h{font-weight:700;color:var(--white);font-size:16px;margin-bottom:12px}
+  .who-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+  .who-tabs button{border:1px solid var(--line-2);background:var(--raised);color:var(--muted);border-radius:99px;padding:6px 12px;font-size:12.5px;font-weight:600;cursor:pointer}
+  .who-tabs button.on{background:rgba(26,163,255,.16);border-color:var(--accent);color:var(--white)}
+  .calc-in{display:flex;gap:14px;margin-bottom:14px}
+  .calc-in label{margin:0;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+  .calc-in input{width:84px;padding:7px 9px;font-size:14px}
+  .bar.big{height:30px;position:relative;margin:6px 0 16px}
+  .bar.big em{position:absolute;left:12px;top:50%;transform:translateY(-50%);font-style:normal;font-family:var(--mono);font-weight:700;color:var(--white);font-size:15px;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+  .slide{display:flex;align-items:center;gap:12px;margin:2px 0 14px;font-size:13px;color:var(--muted)}
+  .slide input{flex:1;accent-color:var(--accent)}.slide b{font-family:var(--mono);color:var(--accent-2);min-width:70px;text-align:right}
   .meter .row{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:8px}
   .meter .num{font-family:var(--mono);font-size:42px;font-weight:700;color:var(--white);letter-spacing:-.02em}
   .bar{height:14px;border-radius:9px;background:var(--raised-2);overflow:hidden;margin:6px 0 22px}
@@ -117,14 +128,20 @@
       </div>
       <div class="small-note">Compressing is free and unlimited. No card needed.</div>
     </div>
-    <div class="meter" id="meter">
-      <div class="row"><span id="mWhat">Full match from a drone</span><span id="mSpec">4K · 90 min</span></div>
-      <div class="num" id="mFrom">150 GB</div>
-      <div class="bar"><i class="a"></i></div>
-      <div class="row"><span>After FrameDrop</span><span id="mTo2">you pick the size</span></div>
-      <div class="num" style="color:var(--accent-2)" id="mTo">3 GB</div>
-      <div class="bar"><i class="b" id="mBar"></i></div>
-      <div class="chips"><span class="chip" id="mX">50× smaller</span><span class="chip">Uploads while it compresses</span><span class="chip">Watch before download</span></div>
+    <div class="meter calc" id="meter">
+      <div class="calc-h">Try it: what would your video become?</div>
+      <div class="who-tabs" id="whoTabs"></div>
+      <div class="calc-in">
+        <label>Your video <input type="number" id="cGB" min="0.1" step="0.1"> GB</label>
+        <label>Length <input type="number" id="cMin" min="1" step="1"> min</label>
+      </div>
+      <div class="row"><span>Before</span><span id="cBeforeUp"></span></div>
+      <div class="bar big"><i class="a" id="cBarA"></i><em id="cFrom"></em></div>
+      <div class="row"><span>After FrameDrop</span><span id="cAfterUp"></span></div>
+      <div class="bar big"><i class="b" id="cBarB"></i><em id="cTo"></em></div>
+      <div class="slide"><span>Pick your size</span><input type="range" id="cSize" min="0" max="1000" step="1"><b id="cSizeTxt"></b></div>
+      <div class="chips"><span class="chip" id="cX"></span><span class="chip" id="cQ"></span><span class="chip" id="cRes"></span></div>
+      <div class="hint" style="margin-top:10px">Upload times on a 10 Mbit/s connection. Estimates, real results depend on the footage.</div>
     </div>
   </div>
 </div>
@@ -265,17 +282,49 @@
 </div></footer></div>
 <script>
 document.getElementById("yr").textContent = new Date().getFullYear();
-const EX = [["Full match from a drone", "4K · 90 min", "150 GB", "3 GB", 2], ["Wedding film", "4K · 45 min", "40 GB", "2 GB", 5],
-            ["Drone flight", "5K · 12 min", "18 GB", "900 MB", 5], ["Phone video of a concert", "1080p · 20 min", "6 GB", "500 MB", 8],
-            ["Lecture recording", "1080p · 2 hours", "12 GB", "700 MB", 6]];
-let exI = 0;
-setInterval(() => {
-  exI = (exI + 1) % EX.length; const [w, sp, f, t, pct] = EX[exI];
-  const set = (id, v) => document.getElementById(id).textContent = v;
-  set("mWhat", w); set("mSpec", sp); set("mFrom", f); set("mTo", t);
-  const ratio = parseFloat(f) * (f.includes("GB") ? 1000 : 1) / (parseFloat(t) * (t.includes("GB") ? 1000 : 1));
-  set("mX", Math.round(ratio) + "× smaller"); document.getElementById("mBar").style.width = pct + "%";
-}, 3200);
+// top calculator: pick who you are (or type your own numbers), drag the size, see the result
+const PRESETS = [
+  ["Analyst", "Full match from a drone", 150, 95, 3], ["Scout", "Player's season clips", 40, 60, 1],
+  ["Social media", "Goal clip for Instagram", 2, 1, 0.08], ["Wedding", "Wedding film, 4K", 40, 45, 2],
+  ["Drone pilot", "5K flight for a client", 18, 12, 0.9], ["Teacher", "2-hour lecture", 12, 120, 0.7],
+  ["Business", "Training webinar", 8, 60, 0.5]];
+const $c = id => document.getElementById(id);
+let cur = 0;
+const fmtSize = gb => gb >= 1 ? (gb >= 10 ? gb.toFixed(0) : gb.toFixed(1)) + " GB" : Math.max(1, Math.round(gb * 1000)) + " MB";
+const fmtUp = gb => { const s = gb * 8e9 / 10e6; return s < 90 ? Math.round(s) + " sec" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(s < 36000 ? 1 : 0) + " hours"; };
+// slider is logarithmic between 1% of the original and the original
+const sizeFromSlider = (orig, v) => orig * Math.pow(10, (v / 1000 - 1) * 2);
+const sliderFromSize = (orig, gb) => Math.round((Math.log10(gb / orig) / 2 + 1) * 1000);
+function quality(gb, min) {
+  const mbps = gb * 8e3 / (min * 60);
+  if (mbps >= 8) return ["Excellent, crisp 1080p or 4K", "1080p to 4K"];
+  if (mbps >= 4) return ["Very good, sharp 1080p", "1080p"];
+  if (mbps >= 2) return ["Good, clear 1080p", "1080p"];
+  if (mbps >= 1) return ["Good at 720p", "720p"];
+  if (mbps >= 0.45) return ["Fine for phones", "480p to 720p"];
+  return ["Very small, low detail", "480p"];
+}
+function draw() {
+  const orig = Math.max(0.1, Number($c("cGB").value) || 0.1), min = Math.max(1, Number($c("cMin").value) || 1);
+  let out = sizeFromSlider(orig, Number($c("cSize").value));
+  $c("cFrom").textContent = fmtSize(orig); $c("cTo").textContent = fmtSize(out); $c("cSizeTxt").textContent = fmtSize(out);
+  $c("cBarB").style.width = Math.max(1.5, out / orig * 100) + "%";
+  $c("cBeforeUp").textContent = "upload: " + fmtUp(orig); $c("cAfterUp").textContent = "upload: " + fmtUp(out);
+  const [q, res] = quality(out, min);
+  $c("cX").textContent = (orig / out >= 1.5 ? Math.round(orig / out) + "× smaller" : "About the same size");
+  $c("cQ").textContent = q; $c("cRes").textContent = "Suggested: " + res;
+}
+function pick(i) {
+  cur = i; const [, , gb, min, target] = PRESETS[i];
+  $c("cGB").value = gb; $c("cMin").value = min; $c("cSize").value = sliderFromSize(gb, target);
+  document.querySelectorAll("#whoTabs button").forEach((b, k) => b.classList.toggle("on", k === i));
+  $c("cTitle") && ($c("cTitle").textContent = PRESETS[i][1]);
+  draw();
+}
+$c("whoTabs").innerHTML = PRESETS.map((p, i) => `<button type="button" title="${p[1]}">${p[0]}</button>`).join("");
+document.querySelectorAll("#whoTabs button").forEach((b, i) => b.onclick = () => pick(i));
+["cGB", "cMin", "cSize"].forEach(id => $c(id).addEventListener("input", draw));
+pick(0);
 document.querySelectorAll(".toggle button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".toggle button").forEach(x => x.classList.toggle("on", x === b));
   const y = b.dataset.p === "y";

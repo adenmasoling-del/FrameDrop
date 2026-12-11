@@ -136,7 +136,7 @@ def clean_settings(s: dict) -> None:
     if s.get("codec") not in ("auto", "avc", "hevc"):
         s["codec"] = "auto"
     try:
-        s["target_gb"] = min(max(float(s.get("target_gb") or 3), 0.01), 200.0)
+        s["target_gb"] = min(max(float(s.get("target_gb") or 3), 0.001), 200.0)
     except (TypeError, ValueError):
         s["target_gb"] = 3.0
 

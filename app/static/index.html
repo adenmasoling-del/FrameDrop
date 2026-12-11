@@ -88,7 +88,7 @@
           <label style="margin:0"><input type="radio" name="size_mode" value="target" checked><span>Fit to a size</span></label>
           <label style="margin:0"><input type="radio" name="size_mode" value="quality"><span>Pick a quality</span></label>
         </div>
-        <div id="targetBox"><label for="target_gb">Final file size (GB)</label><input type="number" id="target_gb" min="0.01" max="200" step="0.01">
+        <div id="targetBox"><label for="target_gb">Final file size (GB)</label><input type="number" id="target_gb" min="0.001" max="200" step="0.001">
           <div class="sizechips" id="sizeChips"><button type="button" data-gb="0.1">Chat app · 100 MB</button><button type="button" data-gb="1">Quick review · 1 GB</button><button type="button" data-gb="3">Long recording · 3 GB</button><button type="button" data-gb="8">Top quality · 8 GB</button></div></div>
         <div id="qualityBox" class="hidden"><label for="quality">Quality</label>
           <select id="quality"><option value="high">High (bigger file)</option><option value="balanced">Balanced</option><option value="small">Small (smaller file)</option></select></div>
@@ -99,6 +99,13 @@
           <div id="estQual"><small>Picture quality</small><b>–</b><div class="qbar"><i style="width:0"></i></div></div>
         </div>
         <div class="hint" id="estNote" style="margin-top:8px"></div>
+        <div class="dragsize hidden" id="dragSize">
+          <div class="dh"><b>Drag to pick your size</b><span id="dsX"></span></div>
+          <div class="dbars"><div class="row"><span>Before</span><span id="dsFrom"></span></div><div class="dbar"><i class="a"></i></div>
+            <div class="row"><span>After FrameDrop</span><span id="dsTo"></span></div><div class="dbar"><i class="b" id="dsBar"></i></div></div>
+          <input type="range" id="dsRange" min="0" max="1000" step="1">
+          <div class="dfoot"><span id="dsLo"></span><b id="dsVal"></b><span id="dsHi"></span></div>
+        </div>
         <div class="ladder" id="ladder"></div>
       </div>
 

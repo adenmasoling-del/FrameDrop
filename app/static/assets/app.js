@@ -656,17 +656,40 @@ function sizeAt(p, bpp, W = p.W, H = p.H) {
   const eff = pickCodec(W, H) === "hevc" ? 0.62 : 1;
   return (bpp * eff * W * H * p.fps + p.audio) * p.dur / 8;
 }
+// the drag slider (same as on the home page): logarithmic, from the smallest sensible file to the original
+let dsDragging = false, dsLo = 1e6, dsHi = 1e9;
+const dsToBytes = v => dsLo * Math.pow(dsHi / dsLo, v / 1000);
+const dsFromBytes = b => Math.round(clamp(Math.log(b / dsLo) / Math.log(dsHi / dsLo), 0, 1) * 1000);
+function drawDrag(p, src, smallest) {
+  const box = $("dragSize"); if (!box) return;
+  box.classList.toggle("hidden", !(src > 0));
+  if (!(src > 0)) return;
+  const top = Math.max(src, sizeAt(p, 0.09));
+  if (!dsDragging) { dsLo = Math.max(2e5, smallest * 0.8); dsHi = Math.max(top, dsLo * 2); $("dsRange").value = dsFromBytes(p.size); }
+  $("dsFrom").textContent = fmtBytes(src); $("dsTo").textContent = fmtBytes(p.size);
+  $("dsBar").style.width = Math.max(1.5, Math.min(100, p.size / src * 100)) + "%";
+  $("dsX").textContent = src > p.size * 1.2 ? Math.round(src / p.size) + "× smaller · " + p.q[0] : p.q[0];
+  $("dsVal").textContent = fmtBytes(p.size); $("dsLo").textContent = fmtBytes(dsLo); $("dsHi").textContent = fmtBytes(dsHi);
+}
+$("dsRange").addEventListener("pointerdown", () => dsDragging = true);
+window.addEventListener("pointerup", () => { if (dsDragging) { dsDragging = false; updateExportOptions(); } });
+$("dsRange").addEventListener("input", () => {
+  const b = dsToBytes(Number($("dsRange").value));
+  const gb = b >= 1e9 ? Math.round(b / 1e8) / 10 : Math.max(0.001, Math.round(b / 1e6) / 1000);
+  setVal("size_mode", "target"); setVal("target_gb", gb); updateExportOptions();
+});
 function drawLadder(p) {
   const src = usedSourceBytes(), el = $("ladder"); if (!el) return;
   const rows = LEVELS.map(([label, bpp]) => ({label, res: null, size: sizeAt(p, bpp)}));
   if (p.H > 720) { const W7 = Math.round(720 * p.si.aspect / 2) * 2; rows.push({label: "Smaller: 720p, good", res: "720", size: sizeAt(p, 0.035, W7, 720)}); }
   if (p.H > 480) { const W4 = Math.round(480 * p.si.aspect / 2) * 2; rows.push({label: "Smallest: 480p, OK", res: "480", size: sizeAt(p, 0.02, W4, 480)}); }
   const cur = p.size, max = Math.max(src, ...rows.map(r => r.size), cur);
+  drawDrag(p, src, Math.min(...rows.map(r => r.size)));
   const bar = b => `<span class="lbar"><i style="width:${Math.max(1.5, b / max * 100)}%"></i></span>`;
   const x = b => src > b * 1.2 ? `${Math.round(src / b)}× smaller` : "about the same";
   el.innerHTML = `<div class="lh"><b>How small can it go?</b><span>Tap a size to use it</span></div>
     <div class="lrow src"><span>Your video now</span>${bar(src)}<b>${fmtBytes(src)}</b><em></em></div>
-    ${rows.map(r => { const gb = r.size >= 1e9 ? Math.ceil(r.size / 1e8) / 10 : Math.max(0.01, Math.ceil(r.size / 1e7) / 100);
+    ${rows.map(r => { const gb = r.size >= 1e9 ? Math.ceil(r.size / 1e8) / 10 : Math.max(0.001, Math.ceil(r.size / 1e6) / 1000);
       const on = !r.res && Math.abs(cur - r.size) / r.size < 0.12;
       return `<button type="button" class="lrow${on ? " on" : ""}" data-gb="${gb}" data-res="${r.res || ""}"><span>${r.label}${r.res ? "" : ` · ${p.H}p`}</span>${bar(r.size)}<b>${fmtBytes(r.size)}</b><em>${x(r.size)}</em></button>`; }).join("")}
     <div class="lrow you"><span>Your choice</span>${bar(cur)}<b>${fmtBytes(cur)}</b><em>${x(cur)}</em></div>`;
@@ -690,7 +713,7 @@ async function updateExportOptions() {
   $("targetBox").classList.toggle("hidden", getVal("size_mode") !== "target");
   $("qualityBox").classList.toggle("hidden", getVal("size_mode") !== "quality");
   const p = plan();
-  if (!p) $("ladder").innerHTML = "";
+  if (!p) { $("ladder").innerHTML = ""; $("dragSize").classList.add("hidden"); }
   if (!p) { $("estSize").querySelector("b").textContent = "–"; $("estQual").querySelector("b").textContent = "–"; $("estNote").textContent = ""; updateButtons(); return; }
   $("estSize").querySelector("b").textContent = "≈ " + fmtBytes(p.size);
   const eq = $("estQual"); eq.className = p.q[1]; eq.querySelector("b").textContent = p.q[0]; eq.querySelector("i").style.width = (p.q[2] * 100) + "%";

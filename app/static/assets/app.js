@@ -650,6 +650,31 @@ function plan() {
           : bpp >= 0.02 ? ["OK", "q-ok", .4] : bpp >= 0.011 ? ["Soft", "q-ok", .25] : ["Blocky", "q-bad", .1];
   return {W, H, fps, codec, vbr, audio, dur, size: (vbr + audio) * dur / 8, q, bpp, si, capped};
 }
+// "How small can it go?": the sizes this video can reach at each quality level, from the original down
+const LEVELS = [["Excellent", 0.09], ["Very good", 0.055], ["Good", 0.035], ["OK for phones", 0.02]];
+function sizeAt(p, bpp, W = p.W, H = p.H) {
+  const eff = pickCodec(W, H) === "hevc" ? 0.62 : 1;
+  return (bpp * eff * W * H * p.fps + p.audio) * p.dur / 8;
+}
+function drawLadder(p) {
+  const src = usedSourceBytes(), el = $("ladder"); if (!el) return;
+  const rows = LEVELS.map(([label, bpp]) => ({label, res: null, size: sizeAt(p, bpp)}));
+  if (p.H > 720) { const W7 = Math.round(720 * p.si.aspect / 2) * 2; rows.push({label: "Smaller: 720p, good", res: "720", size: sizeAt(p, 0.035, W7, 720)}); }
+  if (p.H > 480) { const W4 = Math.round(480 * p.si.aspect / 2) * 2; rows.push({label: "Smallest: 480p, OK", res: "480", size: sizeAt(p, 0.02, W4, 480)}); }
+  const cur = p.size, max = Math.max(src, ...rows.map(r => r.size), cur);
+  const bar = b => `<span class="lbar"><i style="width:${Math.max(1.5, b / max * 100)}%"></i></span>`;
+  const x = b => src > b * 1.2 ? `${Math.round(src / b)}× smaller` : "about the same";
+  el.innerHTML = `<div class="lh"><b>How small can it go?</b><span>Tap a size to use it</span></div>
+    <div class="lrow src"><span>Your video now</span>${bar(src)}<b>${fmtBytes(src)}</b><em></em></div>
+    ${rows.map(r => { const gb = r.size >= 1e9 ? Math.ceil(r.size / 1e8) / 10 : Math.max(0.01, Math.ceil(r.size / 1e7) / 100);
+      const on = !r.res && Math.abs(cur - r.size) / r.size < 0.12;
+      return `<button type="button" class="lrow${on ? " on" : ""}" data-gb="${gb}" data-res="${r.res || ""}"><span>${r.label}${r.res ? "" : ` · ${p.H}p`}</span>${bar(r.size)}<b>${fmtBytes(r.size)}</b><em>${x(r.size)}</em></button>`; }).join("")}
+    <div class="lrow you"><span>Your choice</span>${bar(cur)}<b>${fmtBytes(cur)}</b><em>${x(cur)}</em></div>`;
+  el.querySelectorAll("button.lrow").forEach(b => b.onclick = () => {
+    if (b.dataset.res) setVal("resolution", b.dataset.res);
+    setVal("size_mode", "target"); setVal("target_gb", b.dataset.gb); updateExportOptions();
+  });
+}
 let lastPlanKey = "";
 async function updateExportOptions() {
   const si = sourceInfo(), sel = $("resolution"), want = sel.dataset.want || sel.value || (status && status.settings.resolution) || "1080";
@@ -665,6 +690,7 @@ async function updateExportOptions() {
   $("targetBox").classList.toggle("hidden", getVal("size_mode") !== "target");
   $("qualityBox").classList.toggle("hidden", getVal("size_mode") !== "quality");
   const p = plan();
+  if (!p) $("ladder").innerHTML = "";
   if (!p) { $("estSize").querySelector("b").textContent = "–"; $("estQual").querySelector("b").textContent = "–"; $("estNote").textContent = ""; updateButtons(); return; }
   $("estSize").querySelector("b").textContent = "≈ " + fmtBytes(p.size);
   const eq = $("estQual"); eq.className = p.q[1]; eq.querySelector("b").textContent = p.q[0]; eq.querySelector("i").style.width = (p.q[2] * 100) + "%";
@@ -672,6 +698,7 @@ async function updateExportOptions() {
   if (p.q[1] !== "q-good") note += ". Tip: a lower resolution or a bigger file size looks better at this length.";
   if (p.capped && getVal("size_mode") === "target") note += ". Already top quality, so the file comes out smaller than your size.";
   $("estNote").textContent = note;
+  drawLadder(p);
   // check the computer can actually encode this
   const key = `${p.codec}${p.W}x${p.H}@${p.fps}`;
   if (key !== lastPlanKey && support.webcodecs) {
